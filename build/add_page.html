@@ -1,0 +1,107 @@
+<div id="page-weight">
+  <header class="topbar">
+    <div class="wrap">
+      <h1>ภาพรวมน้ำหนักสินค้า — น้ำหนักรับเข้าต่อวันรายสาขา</h1>
+      <div class="sub">น้ำหนักสินค้าต่อวันเป็นตัวชี้วัดหลักของปริมาณของที่ต้องขนเข้าห้องเย็นและพื้นที่ที่ต้องใช้ — สาขาที่น้ำหนักสูงมากอาจมีพื้นที่ไม่พอสำหรับการชั่ง/นับ</div>
+      <div class="src" id="wHdSrc"></div>
+    </div>
+  </header>
+
+  <div class="page">
+    <div class="card w-modebar">
+      <span class="mlabel">ประเภทสินค้า</span>
+      <div class="w-modes">
+        <label class="w-chk c on" id="wChkCL"><input type="checkbox" id="wChkC" checked><span class="dot"></span>ไก่ (Chicken)</label>
+        <label class="w-chk p on" id="wChkPL"><input type="checkbox" id="wChkP" checked><span class="dot"></span>หมู (Pork)</label>
+      </div>
+      <div class="w-modenow">กำลังแสดง <b><span class="dot"></span><span id="wModeName"></span></b> <span id="wModeHint"></span></div>
+    </div>
+
+    <section class="kpis w-kpis" id="wKpis"></section>
+
+    <div class="w-charts">
+      <figure class="card" style="margin:0">
+        <div class="card-hd">
+          <h2>การกระจายน้ำหนักรายวัน</h2>
+          <div class="hint">จำนวนสาขาในแต่ละช่วงน้ำหนัก (ทุก 200 กก./วัน) ตามโหมดสินค้าที่เลือก</div>
+        </div>
+        <div class="w-cbody"><canvas id="wChHist" height="250"></canvas></div>
+      </figure>
+
+      <figure class="card" style="margin:0">
+        <div class="card-hd">
+          <h2>น้ำหนักรวมแยกตามเขต</h2>
+          <div class="hint" id="wZoneHint"></div>
+        </div>
+        <div class="w-cbody"><canvas id="wChZone" height="250"></canvas></div>
+      </figure>
+    </div>
+
+    <div class="w-charts eq">
+      <figure class="card" style="margin:0">
+        <div class="card-hd">
+          <h2>ความสัมพันธ์ ยอดขาย ↔ น้ำหนัก</h2>
+          <div class="hint">แต่ละจุด = 1 สาขา · เส้นคือแนวโน้มเฉลี่ย · จุดสีแดงคือสาขาที่เบี่ยงจากแนวโน้มมากผิดปกติ</div>
+        </div>
+        <div class="w-corr" id="wCorr"></div>
+        <div class="w-cbody"><canvas id="wChScatter" height="270"></canvas></div>
+        <div class="w-outliers" id="wOutliers"></div>
+      </figure>
+
+      <figure class="card" style="margin:0">
+        <div class="card-hd" style="display:flex;align-items:flex-start;gap:12px">
+          <div style="flex:1">
+            <h2 id="wTopTitle"></h2>
+            <div class="hint" id="wTopHint"></div>
+          </div>
+          <div class="w-seg" role="group" aria-label="เลือก Top หรือ Bottom">
+            <button type="button" id="wSegTop" aria-pressed="true">Top 10</button>
+            <button type="button" id="wSegBot" aria-pressed="false">Bottom 10</button>
+          </div>
+        </div>
+        <div class="w-cbody"><canvas id="wChTop" height="270"></canvas></div>
+      </figure>
+    </div>
+
+    <div class="card filters" style="margin-bottom:16px">
+      <div class="fgroup">
+        <span class="flabel">เขต</span>
+        <details class="dd" id="wDdZone">
+          <summary><span id="wZoneSummary">ทุกเขต</span></summary>
+          <div class="dd-panel">
+            <div class="dd-act">
+              <button type="button" data-all="1">เลือกทั้งหมด</button>
+              <button type="button" data-all="0">ล้าง</button>
+            </div>
+            <div id="wZoneList"></div>
+          </div>
+        </details>
+      </div>
+      <div class="fgroup">
+        <label for="wQ">ค้นหาชื่อสาขา</label>
+        <div class="search-wrap">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><circle cx="5.4" cy="5.4" r="4.1" stroke="#7C8FA0" stroke-width="1.5"/><path d="M8.6 8.6l3.1 3.1" stroke="#7C8FA0" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <input class="ctl" id="wQ" type="search" placeholder="เช่น มวกเหล็ก" autocomplete="off">
+          <button class="btn-clear" id="wQClear" type="button" hidden aria-label="ล้างคำค้นหา">×</button>
+        </div>
+      </div>
+      <div class="fgroup">
+        <span class="flabel">&nbsp;</span>
+        <button class="btn-reset" id="wReset" type="button">ล้างตัวกรอง</button>
+      </div>
+      <div class="fcount">พบ <b class="num" id="wFound">0</b> สาขา <span id="wOf"></span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd">
+        <h2>น้ำหนักรายสาขา</h2>
+        <div class="hint">คลิกหัวตารางเพื่อเรียงลำดับ · <span style="color:var(--red);font-weight:600">แถวสีแดง</span> = น้ำหนักสูงกว่า Q3 + 1.5 × IQR (มากผิดปกติ — ควรตรวจสอบพื้นที่ห้องเย็นก่อน)</div>
+      </div>
+      <div class="tbl-scroll">
+        <table id="wTbl"><thead><tr id="wHead"></tr></thead><tbody id="wBody"></tbody></table>
+      </div>
+      <div id="wEmpty" class="empty" hidden>ไม่พบสาขาที่ตรงกับตัวกรอง</div>
+      <div class="pager" id="wPager"></div>
+    </div>
+  </div>
+</div>
