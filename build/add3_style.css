@@ -1,0 +1,69 @@
+/* ============================================================
+   ADDITIVE LAYER 2 — loss pages (waste / discount / weight-loss)
+   and the combined loss summary. New selectors only.
+   ============================================================ */
+:root{ --cat-waste:#6E7C89; --cat-disc:#D48806; --cat-wloss:#C0392B;
+       --cat-waste-t:#EDF0F2; --cat-disc-t:#FBF0DC; --cat-wloss-t:#FBECEA; }
+
+/* ---------- page switching for the four new views ---------- */
+#page-waste,#page-discount,#page-wloss,#page-summary{ display:none }
+body[data-view="waste"] #page-waste,
+body[data-view="discount"] #page-discount,
+body[data-view="wloss"] #page-wloss,
+body[data-view="summary"] #page-summary{ display:block }
+body[data-view="waste"]>.topbar,    body[data-view="waste"]>.page,
+body[data-view="discount"]>.topbar, body[data-view="discount"]>.page,
+body[data-view="wloss"]>.topbar,    body[data-view="wloss"]>.page,
+body[data-view="summary"]>.topbar,  body[data-view="summary"]>.page{ display:none }
+body>#page-waste, body>#page-discount, body>#page-wloss, body>#page-summary{
+  margin-inline-start:var(--sbw); transition:margin-inline-start .18s ease }
+
+/* ---------- sidebar section label ---------- */
+#sidebar .sb-sec{color:#5D7F99;font-size:10px;font-weight:700;letter-spacing:.09em;
+  padding:12px 12px 5px;white-space:nowrap;text-transform:uppercase}
+body.sb-collapsed #sidebar .sb-sec{font-size:0;padding:9px 0 5px;text-align:center}
+body.sb-collapsed #sidebar .sb-sec::after{content:"···";font-size:12px;letter-spacing:1px}
+@media (max-width:720px){
+  body:not(.sb-collapsed) #sidebar .sb-sec{font-size:0;padding:9px 0 5px;text-align:center}
+  body:not(.sb-collapsed) #sidebar .sb-sec::after{content:"···";font-size:12px;letter-spacing:1px}
+}
+.sb-item .sb-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;margin-inline-start:auto}
+body.sb-collapsed .sb-item .sb-dot{display:none}
+
+/* ---------- category accents ---------- */
+.kpi.cat::before{background:var(--cat)}
+.l-badge{display:inline-flex;align-items:center;gap:7px;border-radius:20px;padding:4px 13px;
+  font-size:12.5px;font-weight:600;color:#fff;background:var(--cat)}
+.l-badge .dot{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.75)}
+
+/* ---------- pct pill in tables ---------- */
+.pct{display:inline-block;min-width:52px;text-align:end;font-variant-numeric:tabular-nums}
+tbody tr.warn td{background:var(--red-tint)}
+tbody tr.warn:hover td{background:#F7DEDA}
+tbody tr.warn td.n{color:var(--red)}
+tbody tr.nodata td{color:var(--ink-3)}
+.nodata-tag{font-size:11px;color:var(--ink-3);font-style:italic}
+
+/* ---------- KPI grids sized to their own card counts ---------- */
+.l-kpis{grid-template-columns:repeat(6,1fr)}
+.sum-kpis{grid-template-columns:repeat(6,1fr)}
+.kpi.wide{grid-column:1/-1}
+@media (max-width:1560px){ .l-kpis,.sum-kpis{grid-template-columns:repeat(4,1fr)} }
+@media (max-width:1180px){ .l-kpis,.sum-kpis{grid-template-columns:repeat(2,1fr)} }
+@media (max-width:720px){ .l-kpis,.sum-kpis{grid-template-columns:1fr} .kpi.wide{grid-column:auto} }
+
+/* a 7-bar chart does not need the full page width */
+.sum-zone{max-width:980px;margin:0 auto}
+
+/* ---------- summary page ---------- */
+.sum-grid{display:grid;grid-template-columns:1fr 1.35fr;gap:16px;margin-bottom:16px}
+.sum-legend{display:flex;flex-direction:column;gap:9px;padding:4px 16px 14px}
+.sum-legend .row{display:flex;align-items:center;gap:10px;font-size:13px}
+.sum-legend .sw{width:12px;height:12px;border-radius:3px;flex:0 0 auto}
+.sum-legend .nm{font-weight:500}
+.sum-legend .vl{margin-inline-start:auto;font-variant-numeric:tabular-nums;font-weight:600}
+.sum-legend .pc{width:56px;text-align:end;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.sum-note{margin:0 16px 14px;padding:9px 12px;border:1px solid var(--line);border-inline-start:3px solid var(--cat-disc);
+  border-radius:7px;background:#FDFAF4;font-size:12px;color:var(--ink-2);line-height:1.65}
+.sum-note b{color:var(--navy)}
+@media (max-width:1180px){ .sum-grid{grid-template-columns:1fr} }
