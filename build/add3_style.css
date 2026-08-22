@@ -30,6 +30,11 @@ body.sb-collapsed #sidebar .sb-sec::after{content:"···";font-size:12px;letter
 .sb-item .sb-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;margin-inline-start:auto}
 body.sb-collapsed .sb-item .sb-dot{display:none}
 
+/* ---------- the annual-basis label under each loss page title ---------- */
+.annual-note{display:inline-block;margin-top:8px;background:rgba(255,255,255,.09);
+  border-inline-start:3px solid #8FD3B4;border-radius:0 6px 6px 0;padding:5px 12px;
+  font-size:11.5px;color:#CFE2EE;line-height:1.55;max-width:110ch}
+
 /* ---------- category accents ---------- */
 .kpi.cat::before{background:var(--cat)}
 .l-badge{display:inline-flex;align-items:center;gap:7px;border-radius:20px;padding:4px 13px;

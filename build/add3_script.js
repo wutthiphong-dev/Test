@@ -8,6 +8,14 @@
 "use strict";
 const LD = __LDATA__;
 const ZN = LD.zones, LB = LD.b, DAYS = LD.days;
+/* The three loss sheets hold six months of accumulation while the sales columns are
+   per day. Both are put on the same annual basis before anything is displayed, so
+   every figure on these four pages is a yearly figure. The sales and weight pages
+   are untouched and stay daily. */
+const LOSS_TO_YEAR = 2;      /* six months -> one year */
+const SALES_TO_YEAR = 365;   /* per day    -> one year */
+const ANNUAL_NOTE = 'ตัวเลขความสูญเสียแสดงเป็นรายปี (คำนวณจากยอดสะสม 6 เดือน × 2) ' +
+                    'เทียบกับยอดขายรายปี (ยอดขายรายวัน × 365)';
 /* row: 0 rank · 1 name · 2 zoneIdx · 3 dailyC · 4 dailyP · 5 totalC · 6 totalP
         7 wasteC · 8 wasteP · 9 detailC · 10 detailP · 11 yellowC · 12 yellowP
         13 wlossC · 14 wlossP · 15 flags (1=waste 2=discount 4=wloss) */
@@ -83,14 +91,14 @@ function pagerInto(host,total,page,per,onPage,onPer){
 const CATS=[
  {key:'waste', view:'waste', host:'#page-waste', bit:1, ci:7, pi:8, sheet:'ของเสีย',
   full:'ของเสีย (Waste)', metric:'มูลค่าของเสีย', color:'#6E7C89',
-  sub:'มูลค่าสินค้าเนื้อสดที่เสียหายจนขายไม่ได้ สะสม '+LD.days+' วัน — ตัวชี้วัดคุณภาพการบริหารสต๊อกและอุณหภูมิหน้าร้าน'},
+  sub:'มูลค่าสินค้าเนื้อสดที่เสียหายจนขายไม่ได้ — ตัวชี้วัดคุณภาพการบริหารสต๊อกและอุณหภูมิหน้าร้าน'},
  {key:'discount', view:'discount', host:'#page-discount', bit:2, ci:9, pi:10, sheet:'ลดราคา',
   full:'ลดราคา (ป้ายเหลือง)', metric:'มูลค่าสินค้าติดป้ายเหลือง', color:'#D48806',
   altci:11, altpi:12, altName:'ส่วนลดที่ให้จริง',
-  sub:'มูลค่าสินค้าที่ต้องติดป้ายเหลืองเพื่อระบายก่อนหมดอายุ สะสม '+LD.days+' วัน — จัดอันดับด้วย DetailTotal ตามที่กำหนด'},
+  sub:'มูลค่าสินค้าที่ต้องติดป้ายเหลืองเพื่อระบายก่อนหมดอายุ — จัดอันดับด้วย DetailTotal ตามที่กำหนด'},
  {key:'wloss', view:'wloss', host:'#page-wloss', bit:4, ci:13, pi:14, sheet:'น้ำหนักหาย',
   full:'น้ำหนักหาย (Weight Loss)', metric:'มูลค่าน้ำหนักหาย', color:'#C0392B',
-  sub:'มูลค่าน้ำหนักสินค้าที่หายไประหว่างทาง สะสม '+LD.days+' วัน — ตัวชี้วัดหลักของโครงการ เพราะเชื่อมโดยตรงกับการควบคุมอุณหภูมิใน cold chain'},
+  sub:'มูลค่าน้ำหนักสินค้าที่หายไประหว่างทาง — ตัวชี้วัดหลักของโครงการ เพราะเชื่อมโดยตรงกับการควบคุมอุณหภูมิใน cold chain'},
 ];
 
 /* ================= generic loss page ================= */
@@ -101,18 +109,20 @@ function buildPage(c){
   const mode=()=>S.c&&S.p?'total':S.c?'chicken':'pork';
   const MSHORT={total:'รวม',chicken:'ไก่',pork:'หมู'};
   const MLABEL={total:'รวม (ไก่ + หมู)',chicken:'ไก่ (Chicken)',pork:'หมู (Pork)'};
-  const val=r=>{const m=mode();return m==='total'?r[c.ci]+r[c.pi]:m==='chicken'?r[c.ci]:r[c.pi];};
-  const alt=r=>{if(!c.altci)return 0;const m=mode();return m==='total'?r[c.altci]+r[c.altpi]:m==='chicken'?r[c.altci]:r[c.altpi];};
-  const salesTot=r=>{const m=mode();return m==='total'?r[5]+r[6]:m==='chicken'?r[5]:r[6];};
-  const salesDay=r=>{const m=mode();return m==='total'?r[3]+r[4]:m==='chicken'?r[3]:r[4];};
+  const cVal=r=>r[c.ci]*LOSS_TO_YEAR, pVal=r=>r[c.pi]*LOSS_TO_YEAR;
+  const val=r=>{const m=mode();return m==='total'?cVal(r)+pVal(r):m==='chicken'?cVal(r):pVal(r);};
+  const alt=r=>{if(!c.altci)return 0;const m=mode();
+    return (m==='total'?r[c.altci]+r[c.altpi]:m==='chicken'?r[c.altci]:r[c.altpi])*LOSS_TO_YEAR;};
+  const salesYr=r=>{const m=mode();return (m==='total'?r[3]+r[4]:m==='chicken'?r[3]:r[4])*SALES_TO_YEAR;};
   const has=r=>(r[15]&c.bit)!==0;
-  const pctOf=r=>{const s=salesTot(r);return s>0?val(r)/s*100:0;};
+  const pctOf=r=>{const s=salesYr(r);return s>0?val(r)/s*100:0;};
   const withData=()=>LB.filter(has);
 
   q1(c.host).innerHTML=`
 <header class="topbar"><div class="wrap">
   <h1>${c.full} — มูลค่าความสูญเสียรายสาขา</h1>
   <div class="sub">${c.sub}</div>
+  <div class="annual-note">${ANNUAL_NOTE}</div>
   <div class="src" id="${k}Src"></div>
 </div></header>
 <div class="page">
@@ -138,7 +148,7 @@ function buildPage(c){
   </div>
   <div class="w-charts eq">
     <figure class="card" style="margin:0">
-      <div class="card-hd"><h2>ความสัมพันธ์ ยอดขายรายวัน ↔ ${c.metric}</h2>
+      <div class="card-hd"><h2>ความสัมพันธ์ ยอดขายรายปี ↔ ${c.metric}</h2>
         <div class="hint">แต่ละจุด = 1 สาขา · เส้นคือแนวโน้มเฉลี่ย · <span style="color:var(--red);font-weight:600">จุดสีแดง</span> = สูญเสียมากผิดปกติเมื่อเทียบกับขนาดร้าน</div></div>
       <div class="w-corr" id="${k}Corr"></div>
       <div class="w-cbody"><canvas id="${k}ChScatter" height="270"></canvas></div>
@@ -195,10 +205,10 @@ function buildPage(c){
   }
   function drawKpis(){
     const m=mode(), rows=withData(), vals=rows.map(val), s=stats(vals);
-    const cS=rows.reduce((t,r)=>t+r[c.ci],0), pS=rows.reduce((t,r)=>t+r[c.pi],0);
+    const cS=rows.reduce((t,r)=>t+cVal(r),0), pS=rows.reduce((t,r)=>t+pVal(r),0);
     const modeSum=m==='total'?cS+pS:m==='chicken'?cS:pS;
     const cPct=modeSum?(m==='pork'?0:m==='chicken'?100:cS/modeSum*100):0;
-    const chainSales=rows.reduce((t,r)=>t+salesTot(r),0);
+    const chainSales=rows.reduce((t,r)=>t+salesYr(r),0);
     const pctChain=chainSales?modeSum/chainSales*100:0;
     const ps=stats(rows.map(pctOf));
     const split=m==='total'
@@ -212,7 +222,7 @@ function buildPage(c){
     const cards=[
       card('สาขาที่มีข้อมูล',n0(s.n),'สาขา','<div class="foot num">จาก '+n0(LB.length)+' สาขาทั้งเครือ · ไม่มีรายการ '+n0(LB.length-s.n)+' สาขา</div>','is-navy'),
       card('มูลค่ารวมทั้งเครือ',nM(s.sum),'บาท',split,'cat',true),
-      card('% เทียบยอดขายทั้งเครือ',n2(pctChain),'%','<div class="foot num">ยอดขายสะสม '+nM(chainSales)+' บาท ('+DAYS+' วัน)</div>','cat',true),
+      card('% เทียบยอดขายทั้งเครือ',n2(pctChain),'%','<div class="foot num">ยอดขายรายปี '+nM(chainSales)+' บาท</div>','cat',true),
       card('ค่าเฉลี่ย (mean)',n0(s.mean),'บาท','<div class="foot num">ต่อสาขา</div>'),
       card('ค่ากลาง (median)',n0(s.median),'บาท','<div class="foot num">ต่อสาขา</div>'),
       card('ส่วนเบี่ยงเบนมาตรฐาน',n0(s.sd),'บาท','<div class="foot num">CV '+n1(s.mean?s.sd/s.mean*100:0)+'% ของค่าเฉลี่ย</div>'),
@@ -227,12 +237,12 @@ function buildPage(c){
       const aS=rows.reduce((t,r)=>t+alt(r),0);
       cards.push(card(c.altName+' — เงินที่เสียไปจริงจากการลดราคา',nM(aS),'บาท',
         '<div class="foot num">'+n1(modeSum?aS/modeSum*100:0)+'% ของมูลค่าสินค้าที่ติดป้ายเหลือง · '+
-        n2(chainSales?aS/chainSales*100:0)+'% ของยอดขายสะสม</div>','is-navy wide'));
+        n2(chainSales?aS/chainSales*100:0)+'% ของยอดขายรายปี</div>','is-navy wide'));
     }
     q1(id('Kpis')).innerHTML=cards.join('');
     q1(id('ModeName')).textContent=MLABEL[m];
     q1(id('Src')).textContent='ข้อมูล: ยอดขาย_น้ำหนัก_รายวัน.xlsx (ชีต '+c.sheet+
-      ') · ยอดสะสม '+DAYS+' วัน · % คำนวณเทียบยอดขายสะสมของแต่ละสาขา';
+      ') · มูลค่ารายปี = ยอดสะสม '+DAYS+' วัน × 2 · % เทียบยอดขายรายปีของแต่ละสาขา';
   }
 
   function drawHist(){
@@ -272,8 +282,8 @@ function buildPage(c){
 
   function drawZone(){
     const m=mode();
-    const cz=ZN.map((_,i)=>LB.filter(r=>r[2]===i&&has(r)).reduce((t,r)=>t+r[c.ci],0));
-    const pz=ZN.map((_,i)=>LB.filter(r=>r[2]===i&&has(r)).reduce((t,r)=>t+r[c.pi],0));
+    const cz=ZN.map((_,i)=>LB.filter(r=>r[2]===i&&has(r)).reduce((t,r)=>t+cVal(r),0));
+    const pz=ZN.map((_,i)=>LB.filter(r=>r[2]===i&&has(r)).reduce((t,r)=>t+pVal(r),0));
     const nz=ZN.map((_,i)=>LB.filter(r=>r[2]===i&&has(r)).length);
     const ds=m==='total'
       ?[{label:'ไก่',data:cz,backgroundColor:TEAL,maxBarThickness:26,borderRadius:2},
@@ -302,9 +312,9 @@ function buildPage(c){
   }
 
   function drawScatter(){
-    const rows=withData().filter(r=>salesDay(r)>0);
+    const rows=withData().filter(r=>salesYr(r)>0);
     if(rows.length<3) return;
-    const pts=rows.map(r=>({x:salesDay(r),y:val(r),r}));
+    const pts=rows.map(r=>({x:salesYr(r),y:val(r),r}));
     const n=pts.length;
     const mx=pts.reduce((s,p)=>s+p.x,0)/n, my=pts.reduce((s,p)=>s+p.y,0)/n;
     let sxy=0,sxx=0,syy=0;
@@ -328,7 +338,7 @@ function buildPage(c){
       options:base({
         scales:{x:{type:'linear',grid:GRID,border:{color:LINE},
                    ticks:Object.assign({callback:v=>fmtK(v)},TICKF),
-                   title:{display:true,text:'ยอดขายรายวัน (บาท)',color:'#4A5F73',font:{size:11.5}}},
+                   title:{display:true,text:'ยอดขายรายปี (บาท)',color:'#4A5F73',font:{size:11.5}}},
                 y:{beginAtZero:true,grid:GRID,border:{display:false},
                    ticks:Object.assign({callback:v=>fmtK(v)},TICKF),
                    title:{display:true,text:c.metric+' (บาท)',color:'#4A5F73',font:{size:11.5}}}},
@@ -338,7 +348,7 @@ function buildPage(c){
           tooltip:Object.assign({},TT,{callbacks:{
             title:it=>it[0].raw.nm||'',
             label:it=>{const d=it.raw; if(d.nm===undefined) return '';
-              return [d.z,'ยอดขาย '+n0(d.x)+' บาท/วัน',c.metric+' '+n0(d.y)+' บาท',
+              return [d.z,'ยอดขาย '+n0(d.x)+' บาท/ปี',c.metric+' '+n0(d.y)+' บาท/ปี',
                       '% เทียบยอดขาย '+n2(d.pc)+'%',
                       (d.res>=0?'สูงกว่า':'ต่ำกว่า')+'แนวโน้ม '+n0(Math.abs(d.res))+' บาท'];}}})}})
     });
@@ -347,7 +357,7 @@ function buildPage(c){
       '<div class="w-stat">สหสัมพันธ์ (r)<b class="num">'+n2(rr)+'</b></div>'+
       '<div class="w-stat">ระดับความสัมพันธ์<b>'+st+'</b></div>'+
       '<div class="w-stat">R²<b class="num">'+n2(rr*rr)+'</b></div>'+
-      '<div class="w-stat">ต่อยอดขาย 1,000 บาท/วัน<b class="num">'+n0(slope*1000)+' บาท</b></div>'+
+      '<div class="w-stat">ต่อยอดขาย 1,000 บาท/ปี<b class="num">'+n0(slope*1000)+' บาท</b></div>'+
       '<div class="w-stat'+(outs.length?' hl':'')+'">สาขาที่สูญเสียผิดปกติ<b class="num">'+outs.length+' สาขา</b></div>';
     const hi=outs.filter(p=>p.res>0).sort((a,b)=>b.res-a.res).slice(0,6);
     const lo=outs.filter(p=>p.res<0).sort((a,b)=>a.res-b.res).slice(0,6);
@@ -361,13 +371,13 @@ function buildPage(c){
 
   function drawTop(){
     const byPct=S.top==='pct';
-    const rows=withData().filter(r=>!byPct||salesTot(r)>0);
+    const rows=withData().filter(r=>!byPct||salesYr(r)>0);
     const f=byPct?pctOf:val;
     const pick=rows.slice().sort((a,b)=>f(b)-f(a)).slice(0,20);
     q1(id('TopTitle')).textContent='20 สาขาสูญเสียสูงสุด'+(byPct?' (% เทียบยอดขาย)':' (มูลค่าบาท)');
     q1(id('TopHint')).textContent=byPct
-      ?'สัดส่วนต่อยอดขายสะสมของสาขานั้น — เทียบข้ามสาขาที่ขนาดต่างกันได้'
-      :'มูลค่าสะสม '+DAYS+' วัน — สาขาใหญ่มักติดอันดับโดยธรรมชาติ ลองสลับเป็น % เพื่อเทียบให้เป็นธรรม';
+      ?'สัดส่วนต่อยอดขายรายปีของสาขานั้น — เทียบข้ามสาขาที่ขนาดต่างกันได้'
+      :'มูลค่ารายปี — สาขาใหญ่มักติดอันดับโดยธรรมชาติ ลองสลับเป็น % เพื่อเทียบให้เป็นธรรม';
     CHARTS[id('ChTop')]=new Chart(slot(id('ChTop')),{
       type:'bar',
       data:{labels:pick.map(r=>r[1].replace(/^สาขา/,'')),
@@ -381,7 +391,7 @@ function buildPage(c){
           title:it=>pick[it[0].dataIndex][1],
           label:it=>{const r=pick[it.dataIndex];
             return [ZN[r[2]],c.metric+' '+n0(val(r))+' บาท','% เทียบยอดขาย '+n2(pctOf(r))+'%',
-                    'ยอดขาย '+n0(salesDay(r))+' บาท/วัน'];}}})}}),
+                    'ยอดขาย '+n0(salesYr(r))+' บาท/ปี'];}}})}}),
       plugins:[{id:k+'tips',afterDatasetsDraw(ch){
         const cx=ch.ctx; cx.save();
         cx.font='600 10.5px '+Chart.defaults.font.family;
@@ -439,9 +449,9 @@ function buildPage(c){
     {k:5,t:()=>(mode()==='total'?'รวม':mode()==='chicken'?'ไก่':'หมู')+' (บาท)',n:true},
   ];
   if(c.altci) COLS.push({k:8,t:()=>c.altName+' (บาท)',n:true});
-  COLS.push({k:6,t:()=>'ยอดขายรายวัน (บาท)',n:true},{k:7,t:()=>'% เทียบยอดขาย',n:true,w:'128px'});
-  const cell=(r,k)=>k===0?r[0]:k===1?r[1]:k===2?r[2]:k===3?r[c.ci]:k===4?r[c.pi]
-    :k===5?val(r):k===6?salesDay(r):k===7?pctOf(r):alt(r);
+  COLS.push({k:6,t:()=>'ยอดขายรายปี (บาท)',n:true},{k:7,t:()=>'% เทียบยอดขาย',n:true,w:'128px'});
+  const cell=(r,k)=>k===0?r[0]:k===1?r[1]:k===2?r[2]:k===3?cVal(r):k===4?pVal(r)
+    :k===5?val(r):k===6?salesYr(r):k===7?pctOf(r):alt(r);
   function drawHead(){
     q1(id('Head')).innerHTML=COLS.map(x=>
       '<th class="'+(x.n?'n':'')+'"'+(x.w?' style="width:'+x.w+'"':'')+
@@ -484,11 +494,11 @@ function buildPage(c){
         '<td class="n">'+r[0]+'</td>',
         '<td class="name">'+ev(r[1])+'</td>',
         '<td>'+ev(ZN[r[2]])+'</td>',
-        '<td class="n">'+(hv?n0(r[c.ci]):dash)+'</td>',
-        '<td class="n">'+(hv?n0(r[c.pi]):dash)+'</td>',
+        '<td class="n">'+(hv?n0(cVal(r)):dash)+'</td>',
+        '<td class="n">'+(hv?n0(pVal(r)):dash)+'</td>',
         '<td class="n">'+(hv?'<b>'+n0(val(r))+'</b>':dash)+'</td>'];
       if(c.altci) cells.push('<td class="n">'+(hv?n0(alt(r)):dash)+'</td>');
-      cells.push('<td class="n">'+n0(salesDay(r))+'</td>',
+      cells.push('<td class="n">'+n0(salesYr(r))+'</td>',
                  '<td class="n">'+(hv?'<span class="pct">'+n2(pc)+'%</span>':dash)+'</td>');
       return '<tr class="'+(hv&&pc>fence?'warn':hv?'':'nodata')+'" data-l="'+ev(r[1])+'">'+cells.join('')+'</tr>';
     }).join('');
@@ -507,18 +517,19 @@ function buildPage(c){
 function buildSummary(){
   const SS={metric:'yellow',top:'baht',zones:new Set(ZN.map((_,i)=>i)),qs:'',
             sort:{k:6,dir:-1},page:1,per:50};
-  const wasteOf=r=>r[7]+r[8];
-  const discOf =r=>SS.metric==='yellow'?r[11]+r[12]:r[9]+r[10];
-  const wlOf   =r=>r[13]+r[14];
+  const wasteOf=r=>(r[7]+r[8])*LOSS_TO_YEAR;
+  const discOf =r=>(SS.metric==='yellow'?r[11]+r[12]:r[9]+r[10])*LOSS_TO_YEAR;
+  const wlOf   =r=>(r[13]+r[14])*LOSS_TO_YEAR;
   const totOf  =r=>wasteOf(r)+discOf(r)+wlOf(r);
-  const salesOf=r=>r[5]+r[6];
+  const salesOf=r=>(r[3]+r[4])*SALES_TO_YEAR;
   const pctOf  =r=>salesOf(r)>0?totOf(r)/salesOf(r)*100:0;
   const CC={waste:'#6E7C89',disc:'#D48806',wloss:'#C0392B'};
 
   q1('#page-summary').innerHTML=`
 <header class="topbar"><div class="wrap">
   <h1>ภาพรวมความสูญเสีย — ของเสีย · ลดราคา · น้ำหนักหาย</h1>
-  <div class="sub">รวมความสูญเสียทั้ง 3 หมวดของสินค้าเนื้อสด สะสม ${DAYS} วัน เทียบกับยอดขายสะสมของแต่ละสาขา เพื่อจัดอันดับสาขาที่ควรเข้าไปแก้ปัญหาก่อน</div>
+  <div class="sub">รวมความสูญเสียทั้ง 3 หมวดของสินค้าเนื้อสด เทียบกับยอดขายรายปีของแต่ละสาขา เพื่อจัดอันดับสาขาที่ควรเข้าไปแก้ปัญหาก่อน</div>
+  <div class="annual-note">${ANNUAL_NOTE}</div>
   <div class="src" id="sumSrc"></div>
 </div></header>
 <div class="page">
@@ -534,7 +545,7 @@ function buildSummary(){
   <div class="sum-grid">
     <figure class="card" style="margin:0">
       <div class="card-hd"><h2>สัดส่วนมูลค่าความสูญเสีย</h2>
-        <div class="hint">แยกตามหมวด ทั้งเครือ สะสม ${DAYS} วัน</div></div>
+        <div class="hint">แยกตามหมวด ทั้งเครือ มูลค่ารายปี</div></div>
       <div class="w-cbody" style="padding-bottom:4px"><canvas id="sumChDonut" height="230"></canvas></div>
       <div class="sum-legend" id="sumLegend"></div>
       <div class="sum-note" id="sumNote"></div>
@@ -602,20 +613,20 @@ function buildSummary(){
   function drawKpis(){
     const {W,D,L,T,CS}=totals();
     const s=stats(LB.map(totOf).filter(v=>v>0));
-    const ps=stats(LB.filter(r=>salesOf(r)>0).map(pctOf));
+    const ps=stats(LB.filter(r=>totOf(r)>0&&salesOf(r)>0).map(pctOf));
     const card=(l,v,u,ft,cls,cat)=>
       '<div class="kpi '+(cls||'')+'"'+(cat?' style="--cat:'+cat+'"':'')+'><div class="label">'+l+'</div>'+
       '<div class="value num'+(String(v).length>8?' sm':'')+'">'+v+(u?'<span class="unit">'+u+'</span>':'')+'</div>'+(ft||'')+'</div>';
     q1('#sumKpis').innerHTML=[
-      card('ความสูญเสียรวมทั้งเครือ',nM(T),'บาท','<div class="foot num">'+n2(T/CS*100)+'% ของยอดขายสะสม</div>','is-navy'),
+      card('ความสูญเสียรวมทั้งเครือ',nM(T),'บาท','<div class="foot num">'+n2(T/CS*100)+'% ของยอดขายรายปี</div>','is-navy'),
       card('ของเสีย',nM(W),'บาท','<div class="foot num">'+n1(T?W/T*100:0)+'% ของความสูญเสีย · '+n2(W/CS*100)+'% ของยอดขาย</div>','cat',CC.waste),
       card('ลดราคา',nM(D),'บาท','<div class="foot num">'+n1(T?D/T*100:0)+'% ของความสูญเสีย · '+n2(D/CS*100)+'% ของยอดขาย</div>','cat',CC.disc),
       card('น้ำหนักหาย',nM(L),'บาท','<div class="foot num">'+n1(T?L/T*100:0)+'% ของความสูญเสีย · '+n2(L/CS*100)+'% ของยอดขาย</div>','cat',CC.wloss),
       card('ค่ากลางต่อสาขา',n0(s.median),'บาท','<div class="foot num">เฉลี่ย '+n0(s.mean)+' บาท · สูงสุด '+n0(s.max)+'</div>'),
       card('% เทียบยอดขาย (ค่ากลาง)',n2(ps.median),'%','<div class="foot num">ต่ำสุด '+n2(ps.min)+'% · สูงสุด '+n2(ps.max)+'%</div>','cat',CC.wloss),
     ].join('');
-    q1('#sumSrc').textContent='ข้อมูล: ยอดขาย_น้ำหนัก_รายวัน.xlsx (4 ชีต) · ยอดสะสม '+DAYS+
-      ' วัน · ยอดขายสะสมทั้งเครือ '+nM(CS)+' บาท';
+    q1('#sumSrc').textContent='ข้อมูล: ยอดขาย_น้ำหนัก_รายวัน.xlsx (4 ชีต) · มูลค่ารายปี = ยอดสะสม '+DAYS+
+      ' วัน × 2 · ยอดขายรายปีทั้งเครือ '+nM(CS)+' บาท';
     q1('#sumMetricNote').innerHTML=SS.metric==='yellow'
       ? '· กำลังนับ <b>ส่วนลดที่ให้จริง</b> — เป็นเงินที่เสียไปจริงจากการลดราคา'
       : '· กำลังนับ <b>มูลค่าสินค้าติดป้ายเหลือง</b> (DetailTotal) — เป็นมูลค่าสินค้าที่ต้องระบาย ไม่ใช่เงินที่เสียไปทั้งก้อน';
@@ -673,8 +684,8 @@ function buildSummary(){
     const f=byPct?pctOf:totOf;
     const pick=rows.slice().sort((a,b)=>f(b)-f(a)).slice(0,20);
     q1('#sumTopHint').textContent=byPct
-      ?'สัดส่วนความสูญเสียรวมต่อยอดขายสะสมของสาขานั้น — เทียบข้ามขนาดร้านได้'
-      :'มูลค่าความสูญเสียรวมทั้ง 3 หมวด สะสม '+DAYS+' วัน (แท่งซ้อนแยกหมวด)';
+      ?'สัดส่วนความสูญเสียรวมต่อยอดขายรายปีของสาขานั้น — เทียบข้ามขนาดร้านได้'
+      :'มูลค่าความสูญเสียรวมทั้ง 3 หมวด รายปี (แท่งซ้อนแยกหมวด)';
     CHARTS['#sumChTop']=new Chart(slot('#sumChTop'),{
       type:'bar',
       data:{labels:pick.map(r=>r[1].replace(/^สาขา/,'')),
@@ -739,7 +750,7 @@ function buildSummary(){
   const SCOLS=[
     {k:0,t:'ลำดับ',n:true,w:'64px'},{k:1,t:'สาขา',n:false},{k:2,t:'เขต',n:false,w:'78px'},
     {k:3,t:'ของเสีย (บาท)',n:true},{k:4,t:'ลดราคา (บาท)',n:true},{k:5,t:'น้ำหนักหาย (บาท)',n:true},
-    {k:6,t:'รวมความสูญเสีย (บาท)',n:true},{k:7,t:'ยอดขายสะสม (บาท)',n:true},
+    {k:6,t:'รวมความสูญเสีย (บาท)',n:true},{k:7,t:'ยอดขายรายปี (บาท)',n:true},
     {k:8,t:'% เทียบยอดขาย',n:true,w:'128px'}];
   const scell=(r,k)=>k===0?r[0]:k===1?r[1]:k===2?r[2]:k===3?wasteOf(r):k===4?discOf(r)
     :k===5?wlOf(r):k===6?totOf(r):k===7?salesOf(r):pctOf(r);
@@ -772,7 +783,7 @@ function buildSummary(){
     q1('#sumTbl').hidden=rows.length===0;
     SS.page=pagerInto(q1('#sumPager'),rows.length,SS.page,SS.per,
       p=>{SS.page=p;drawTable();},v=>{SS.per=v;SS.page=1;drawTable();});
-    const ps=stats(LB.filter(r=>salesOf(r)>0).map(pctOf));
+    const ps=stats(LB.filter(r=>totOf(r)>0&&salesOf(r)>0).map(pctOf));
     const fence=ps.q3+1.5*ps.iqr;
     q1('#sumTblHint').innerHTML='คลิกหัวตารางเพื่อเรียงลำดับ · <span style="color:var(--red);font-weight:600">แถวสีแดง</span> = % เทียบยอดขายสูงกว่า Q3 + 1.5 × IQR ('+n2(fence)+'%) · หมวดที่สาขาไม่มีรายการนับเป็น 0';
     q1('#sumBody').innerHTML=rows.slice((SS.page-1)*SS.per,SS.page*SS.per).map(r=>{

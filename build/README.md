@@ -103,6 +103,30 @@ figures are cumulative over that same period. `% เทียบยอดขา�
 cumulative sales, giving 0.3 %–2.3 % chain-wide. Dividing by daily sales would give
 53 %–410 %, which is not a meaningful ratio.
 
+## Annual basis (the loss pages only)
+
+The three loss sheets accumulate six months while the sales columns are per day, so
+the two were on different time bases. Both are converted to a yearly basis in the
+display accessors, at the top of `add3_script.js`:
+
+```js
+const LOSS_TO_YEAR  = 2;     // six months -> one year
+const SALES_TO_YEAR = 365;   // per day    -> one year
+```
+
+Every loss amount is multiplied by 2, sales for comparison are daily × 365, and
+`% เทียบยอดขาย` is annual loss ÷ annual sales. Because both sides are scaled, branch
+rankings are unchanged; the percentages shift by ×(360/365) ≈ 0.986.
+
+The conversion lives in the accessors (`cVal`, `pVal`, `val`, `alt`, `salesYr`, and the
+summary's `wasteOf` / `discOf` / `wlOf` / `salesOf`) rather than in `loss.json`, so the
+JSON stays a faithful copy of the workbook and every displayed figure — cards, charts,
+tables, outlier banners and the highlight threshold — picks the conversion up from one
+place.
+
+**This applies to the four loss pages only.** The sales and weight pages are built by
+earlier layers that this one never touches, and stay on their daily basis.
+
 ## Standard deviation
 
 The loss pages use the **sample** SD (ddof=1), which is what the stated reference
