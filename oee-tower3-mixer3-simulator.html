@@ -198,7 +198,7 @@ td.down,.down{color:var(--red)}
   <nav id="nav" aria-label="เมนูหลัก">
     <p class="navlab">หน้า</p>
     <a data-page="sim" aria-current="page" tabindex="0" role="link">จำลองแก้เครื่องผสม 3<small>ข้อมูลจริง เดือน 7 / เดือน 8</small></a>
-    <a data-page="what" tabindex="0" role="link">จำลองรายเครื่อง<small>เดือนเฉลี่ย 30 วัน</small></a>
+    <a data-page="what" tabindex="0" role="link">จำลองรายเครื่อง<small>เดือน 8 ขยายเป็น 31 วัน</small></a>
   </nav>
   <div class="sidestat" id="sideStat"></div>
 </aside>
@@ -324,9 +324,9 @@ td.down,.down{color:var(--red)}
 <section id="page-what" class="page">
   <header class="top">
     <div class="wrap">
-      <p class="eyebrow">จำลองรายเครื่อง · เดือนเฉลี่ย 30 วัน</p>
+      <p class="eyebrow">จำลองรายเครื่อง · เดือน 8 ขยายเป็น 31 วัน</p>
       <h1>ปรับ “รออาหารผง” และ “เคลียร์ไลน์” ทีละเครื่อง แล้วดูผลต่อ OEE รวม และผลผลิตรวม</h1>
-      <p class="sub">ฐานของหน้านี้คือ <b>เดือนเฉลี่ย 30 วัน</b> = (ค่าเดือน 7 + ค่าเดือน 8) ÷ 55 วัน × 30 วัน ใช้กับทุกค่าสะสม (Total, BD&amp;DT, Planned, Actual, รออาหารผง, เคลียร์ไลน์) ส่วน Target คงเดิม (PM1–PM3 = 30, PM4–PM5 = 15) แล้วคำนวณ T/Hr, Operating, %A, %P, OEE ใหม่จากค่าฐานนี้ทั้งหมด</p>
+      <p class="sub">ฐานของหน้านี้ใช้ <b>เฉพาะเดือน 8</b> (ข้อมูลวันที่ 1–24) ขยายเป็นเดือนเต็ม <b>31 วัน</b> — เพราะเดือน 7 มีวันหยุดมากจนกดค่าลง จึงไม่นำมาเฉลี่ยด้วย · ค่าสะสมทุกตัว (Total, BD&amp;DT, Planned, Actual, รออาหารผง, เคลียร์ไลน์) คูณด้วย 31 ÷ 24 ส่วน Target คงเดิม (PM1–PM3 = 30, PM4–PM5 = 15) แล้วคำนวณ T/Hr, Operating, %A, %P, OEE ใหม่จากค่าฐานนี้ทั้งหมด</p>
       <div class="flow" id="avgStrip"></div>
     </div>
   </header>
@@ -353,7 +353,7 @@ td.down,.down{color:var(--red)}
           <thead>
             <tr class="grp">
               <th rowspan="2" style="background:var(--g900);text-align:left;vertical-align:bottom">สาย</th>
-              <th class="b" colspan="4">ฐาน (เดือนเฉลี่ย 30 วัน)</th>
+              <th class="b" colspan="4">ฐาน (เดือน 8 × 31 วัน)</th>
               <th colspan="4">ตามค่าที่ตั้งไว้</th>
               <th colspan="2" style="background:var(--g900)">ส่วนต่าง</th>
             </tr>
@@ -372,15 +372,15 @@ td.down,.down{color:var(--red)}
     <section class="panel">
       <h2>OEE รายเครื่อง · ฐาน เทียบ ค่าที่ตั้งไว้</h2>
       <div class="legend">
-        <span><i class="sw" style="background:var(--base)"></i> ฐาน (เดือนเฉลี่ย 30 วัน)</span>
+        <span><i class="sw" style="background:var(--base)"></i> ฐาน (เดือน 8 × 31 วัน)</span>
         <span><i class="sw" style="background:var(--scen)"></i> ตามค่าที่ตั้งไว้</span>
       </div>
       <div id="chart3"></div>
     </section>
 
     <section class="panel">
-      <h2>ตารางฐาน “เดือนเฉลี่ย 30 วัน” (ใช้ตรวจสอบความถูกต้อง)</h2>
-      <p class="hint">ทุกช่องคำนวณสดจากข้อมูลดิบสองเดือนในไฟล์ต้นทาง ไม่มีการ hardcode · ค่าสะสมปัดเป็นจำนวนเต็มนาที/ตันก่อนคำนวณ %A, %P, OEE</p>
+      <h2>ตารางฐาน “เดือน 8 ขยายเป็น 31 วัน” (ใช้ตรวจสอบความถูกต้อง)</h2>
+      <p class="hint">ทุกช่องคำนวณสดจากตารางเดือน 8 ในไฟล์ต้นทาง ไม่มีการ hardcode · ค่าสะสมคูณ 31 ÷ 24 แล้วปัดเป็นจำนวนเต็มนาที/ตันก่อนคำนวณ %A, %P, OEE</p>
       <div class="tbl-scroll">
         <table>
           <thead><tr class="sub2">
@@ -389,7 +389,7 @@ td.down,.down{color:var(--red)}
           <tbody id="tbodyBase"></tbody>
         </table>
       </div>
-      <p class="mono-note">หมายเหตุการปัดเศษ: หน้านี้คำนวณจากค่าเต็มความละเอียดแล้วค่อยปัดตอนแสดงผล บางช่องจึงต่างจากตารางอ้างอิงไม่เกิน 0.02 จุด (PM1 OEE 67.44% เทียบ 67.43% · PM5 Actual 5,681 เทียบ 5,682 ตัน) เพราะตารางอ้างอิงปัด %A กับ %P ก่อนคูณกัน ส่วนแถวรวมที่นี่บวกจากค่ารายสายที่ปัดแล้ว จึงต่างจากการปัดยอดรวมโดยตรง 1 นาที/ตัน — ผลรวมระดับ Tower ตรงกันที่ OEE 66.43% และ 55,938–55,939 ตัน</p>
+      <p class="mono-note" id="baseCheck"></p>
     </section>
 
     <section class="panel note">
@@ -758,20 +758,19 @@ document.getElementById("lineSeg").addEventListener("click", e=>{
 document.getElementById("fix").addEventListener("input", e=>{ state.fix = Number(e.target.value)/100; render(); });
 document.getElementById("clOn").addEventListener("change", e=>{ state.clearline = e.target.checked; render(); });
 
-/* ================= หน้า 2 : จำลองรายเครื่อง (เดือนเฉลี่ย 30 วัน) ================= */
-const DAYS_7 = 31, DAYS_8 = 24, NEW_DAYS = 30;
-const K30 = NEW_DAYS / (DAYS_7 + DAYS_8);        // 30 ÷ 55 วัน
-const avg30 = v7 => Math.round((v7[0] + v7[1]) * K30);
+/* ============ หน้า 2 : จำลองรายเครื่อง (เดือน 8 ขยายเป็น 31 วัน) ============ */
+const SRC_DAYS = 24, NEW_DAYS = 31;              // เดือน 8 มีข้อมูลวันที่ 1–24
+const K31 = NEW_DAYS / SRC_DAYS;                 // 31 ÷ 24
+const up31 = v => Math.round(v * K31);
 
-/* ฐาน "เดือนเฉลี่ย 30 วัน" — คำนวณสดจากข้อมูลดิบสองเดือน */
-const AVG = DATA.m7.lines.map((L,i) => {
-  const M = DATA.m8.lines[i];
-  const total   = avg30([L.total, M.total]);
-  const bd      = avg30([L.bd, M.bd]);
-  const planned = avg30([L.planned, M.planned]);
-  const actual  = avg30([L.actual, M.actual]);
-  const st      = avg30([DATA.m7.causes["รออาหารผง"][i],  DATA.m8.causes["รออาหารผง"][i]]);
-  const cl      = avg30([DATA.m7.causes["เคลียร์ไลน์"][i], DATA.m8.causes["เคลียร์ไลน์"][i]]);
+/* ฐานของหน้านี้ — ใช้เฉพาะเดือน 8 (เดือน 7 มีวันหยุดมากจนกดค่าลง) ขยายเป็น 31 วัน */
+const AVG = DATA.m8.lines.map((L,i) => {
+  const total   = up31(L.total);
+  const bd      = up31(L.bd);
+  const planned = up31(L.planned);
+  const actual  = up31(L.actual);
+  const st      = up31(DATA.m8.causes["รออาหารผง"][i]);
+  const cl      = up31(DATA.m8.causes["เคลียร์ไลน์"][i]);
   const op = total - bd - planned, avail = total - planned;
   const thr = actual * 60 / op, p = thr / L.target, a = op / avail;
   return { name:L.name, target:L.target, total, bd, planned, actual, st, cl,
@@ -905,14 +904,17 @@ function render2(){
   document.getElementById("tbody2").innerHTML = html;
 
   document.getElementById("capNote").innerHTML =
-    `ที่ค่านี้ Tower 3 เดินเครื่องรวม <b>${min(now.op)}</b> นาที (ฐาน ${min(base.op)} นาที) ผลิตได้ <b>${ton(now.actual)}</b> ตันต่อเดือน 30 วัน — เทียบกับฐาน <b>${sgn(dT,0)} ตัน</b> และ <b>${sgn(dO,2)} จุด OEE</b>`;
+    `ที่ค่านี้ Tower 3 เดินเครื่องรวม <b>${min(now.op)}</b> นาที (ฐาน ${min(base.op)} นาที) ผลิตได้ <b>${ton(now.actual)}</b> ตันต่อเดือน 31 วัน — เทียบกับฐาน <b>${sgn(dT,0)} ตัน</b> และ <b>${sgn(dO,2)} จุด OEE</b>`;
   document.getElementById("presetNote").innerHTML =
     `ปุ่ม <b>จำลองแก้ mixer 3 เต็มที่</b> = ตั้งรออาหารผงของ PM3/PM4/PM5 ลงสู่ baseline <b>${min(ST_BASELINE)}</b> นาที (ค่าเฉลี่ย PM1, PM2 ที่อยู่บน mixer 1 อิสระ) และตั้งเคลียร์ไลน์ของ PM4/PM5 ขึ้นสู่ baseline <b>${min(CL_BASELINE)}</b> นาที (ค่าเฉลี่ย PM1–PM3)`;
   document.getElementById("noteTon2").textContent =
     `${sgn(dT,0)} ตัน/เดือน ≈ ${sgn(dT/NEW_DAYS,0)} ตัน/วัน`;
 
+  document.getElementById("baseCheck").innerHTML =
+    `การขยายวันเป็นการคูณสเกลทุกค่าเท่าๆ กัน อัตราส่วนจึงไม่เปลี่ยน — ฐานหน้านี้จึงได้ %A ${pct(base.a)} · %P ${pct(base.p)} · OEE ${pct(base.oee)} เท่ากับตัวเลขจริงของเดือน 8 (74.09% / 94.86% / 70.29%) ต่างกันได้ไม่เกิน 0.02 จุดจากการปัดเศษรายสาย ส่วนผลผลิตขยายจาก ${ton(DATA.m8.lines.reduce((t,l)=>t+l.actual,0))} ตัน (24 วัน) เป็น ${ton(base.actual)} ตัน (31 วัน)`;
+
   renderChart3(R);
-  updateSideStat(now.oee, now.actual, "เดือนเฉลี่ย 30 วัน");
+  updateSideStat(now.oee, now.actual, "เดือน 8 × 31 วัน");
 }
 
 function updateSideStat(oee, tons, label){
