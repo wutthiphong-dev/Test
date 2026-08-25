@@ -166,26 +166,28 @@ footer.foot code{background:#fff;border:1px solid var(--line);border-radius:5px;
 }
 
 /* page 2 */
-.dual{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px}
-.lever{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fbfdfb}
-.lever.starv{border-left:4px solid var(--g600)}
-.lever.clear{border-left:4px solid var(--amber)}
-.lever h3{margin:0 0 2px;font-size:15px;color:var(--g800)}
-.lever .now{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:6px 0 2px}
-.lever .now b{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--g700)}
-.lever.clear .now b{color:#a86b12}
-.lever .now span{font-size:13px;color:var(--muted)}
-.lever .cmp{font-size:12.5px;color:var(--muted);margin-top:6px}
-.lever input[type=range]{accent-color:var(--g600)}
-.lever.clear input[type=range]{accent-color:var(--amber)}
+.pmgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(318px,1fr));gap:16px;margin-top:16px}
+.pmcard{border:1px solid var(--line);border-radius:12px;padding:13px 15px;background:#fbfdfb}
+.pmhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:11px}
+.pmhead b{font-size:17px;color:var(--g800)}
+.pmhead .tg{font-size:12px;color:var(--muted)}
+.slot{margin-bottom:11px}
+.slab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;color:var(--muted);font-weight:600}
+.slab>span{display:inline-flex;align-items:center;gap:6px}
+.slab b{font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:700}
+.slab b span{font-size:11.5px;font-weight:600;color:var(--muted)}
+em.good,em.bad{font-style:normal;font-size:12.5px;font-weight:700}
+em.good{color:var(--g700)}
+em.bad{color:var(--red)}
+input[type=range].st{accent-color:var(--amber)}
+input[type=range].cl{accent-color:#7a9ab5}
+.pmlive{border-top:1px dashed var(--line);padding-top:9px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:11.5px;color:var(--muted)}
+.pmlive div{display:flex;flex-direction:column;gap:1px;min-width:0}
+.pmlive b{font-size:12.5px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.down,.down{color:var(--red)}
 .presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .presets button{font:inherit;font-size:13px;font-weight:600;border:1px solid var(--line);background:#fff;color:var(--g800);padding:6px 13px;border-radius:8px;cursor:pointer}
 .presets button:hover{border-color:var(--g600);background:var(--g50)}
-.sens{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
-.sens .s{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fff}
-.sens .s .lab{font-size:12.5px;color:var(--muted);font-weight:600}
-.sens .s .big{font-size:21px;font-weight:700;color:var(--g700);font-variant-numeric:tabular-nums;margin-top:3px}
-.sens .s .sm{font-size:12.5px;color:var(--muted)}
 .mono-note{font-size:12.5px;color:var(--muted);margin:10px 0 0}
 </style>
 </head>
@@ -196,7 +198,7 @@ footer.foot code{background:#fff;border:1px solid var(--line);border-radius:5px;
   <nav id="nav" aria-label="เมนูหลัก">
     <p class="navlab">หน้า</p>
     <a data-page="sim" aria-current="page" tabindex="0" role="link">จำลองแก้เครื่องผสม 3<small>ข้อมูลจริง เดือน 7 / เดือน 8</small></a>
-    <a data-page="what" tabindex="0" role="link">ปรับ downtime เอง<small>เดือนมาตรฐาน 30 วัน</small></a>
+    <a data-page="what" tabindex="0" role="link">จำลองรายเครื่อง<small>เดือนเฉลี่ย 30 วัน</small></a>
   </nav>
   <div class="sidestat" id="sideStat"></div>
 </aside>
@@ -322,94 +324,42 @@ footer.foot code{background:#fff;border:1px solid var(--line);border-radius:5px;
 <section id="page-what" class="page">
   <header class="top">
     <div class="wrap">
-      <p class="eyebrow">What-if · เดือนมาตรฐาน 30 วัน</p>
-      <h1>ปรับ “รออาหารผง” และ “เคลียร์ไลน์” เอง แล้วดูผลต่อ OEE รวม และผลผลิตรวม</h1>
-      <p class="sub">หน้านี้ไม่ผูกกับเดือนใดเดือนหนึ่ง แต่ใช้ฐานเดียว คือเอาเดือน 7 (31 วัน) กับเดือน 8 (24 วัน) มารวมกันแล้วเฉลี่ยเป็นค่าต่อวัน จากนั้นคูณกลับเป็น “เดือนใหม่ 30 วัน” — ทุกค่า (เวลารวม, BD&amp;DT, planned stop, ตัน, นาทีรายสาเหตุ) ถูกปรับสเกลด้วยตัวคูณเดียวกัน คือ 30 ÷ 55 วัน</p>
+      <p class="eyebrow">จำลองรายเครื่อง · เดือนเฉลี่ย 30 วัน</p>
+      <h1>ปรับ “รออาหารผง” และ “เคลียร์ไลน์” ทีละเครื่อง แล้วดูผลต่อ OEE รวม และผลผลิตรวม</h1>
+      <p class="sub">ฐานของหน้านี้คือ <b>เดือนเฉลี่ย 30 วัน</b> = (ค่าเดือน 7 + ค่าเดือน 8) ÷ 55 วัน × 30 วัน ใช้กับทุกค่าสะสม (Total, BD&amp;DT, Planned, Actual, รออาหารผง, เคลียร์ไลน์) ส่วน Target คงเดิม (PM1–PM3 = 30, PM4–PM5 = 15) แล้วคำนวณ T/Hr, Operating, %A, %P, OEE ใหม่จากค่าฐานนี้ทั้งหมด</p>
       <div class="flow" id="avgStrip"></div>
     </div>
   </header>
 
   <div class="wrap">
-    <section class="panel">
-      <h2>ปุ่มเลื่อนปรับ downtime 2 ตัวหลัก</h2>
-      <p class="hint">100% = เท่ากับสภาพปัจจุบันของเดือนมาตรฐาน · เลื่อนลงเพื่อดูว่าถ้าลดเวลาส่วนนี้ได้จะได้อะไรกลับมา · เลื่อนขึ้นเกิน 100% เพื่อดูความเสี่ยงถ้าปล่อยให้แย่ลง · นาทีที่ปรับจะกระจายลงแต่ละสายตามสัดส่วนที่สายนั้นเสียเวลาอยู่จริง</p>
-      <div class="dual">
-        <div class="lever starv">
-          <h3>รออาหารผง (starvation)</h3>
-          <div class="now"><b id="stPct">100%</b><span id="stMin"></span></div>
-          <input type="range" id="stSlider" min="0" max="150" step="1" value="100" aria-label="ปรับรออาหารผง">
-          <div class="ticks"><span>0%</span><span>100% (ปัจจุบัน)</span><span>150%</span></div>
-          <p class="cmp" id="stCmp"></p>
-        </div>
-        <div class="lever clear">
-          <h3>เคลียร์ไลน์ (line clearing)</h3>
-          <div class="now"><b id="clPct">100%</b><span id="clMin"></span></div>
-          <input type="range" id="clSlider" min="0" max="150" step="1" value="100" aria-label="ปรับเคลียร์ไลน์">
-          <div class="ticks"><span>0%</span><span>100% (ปัจจุบัน)</span><span>150%</span></div>
-          <p class="cmp" id="clCmp"></p>
-        </div>
-      </div>
-      <div class="presets" id="presets">
-        <button data-st="100" data-cl="100">ปัจจุบัน</button>
-        <button data-preset="spec">≈ แก้เครื่องผสม 3 (ตามสูตรหน้าแรก)</button>
-        <button data-st="50" data-cl="100">ลดรออาหารผงครึ่งหนึ่ง</button>
-        <button data-st="0" data-cl="100">ไม่มีรออาหารผงเลย</button>
-        <button data-st="100" data-cl="80">ลดเคลียร์ไลน์ 20%</button>
-      </div>
-      <p class="mono-note">หมายเหตุ: slider ทั้งสองตัวปรับ “ทั้ง Tower” โดยกระจายตามสัดส่วนของแต่ละสาย ปุ่ม <b>≈ แก้เครื่องผสม 3</b> จึงเป็นค่าประมาณของ scenario ในหน้าแรก (ซึ่งเจาะจงลด PM3–PM5 และเพิ่มเคลียร์ไลน์เฉพาะ PM4/PM5) ตัวเลขรวมใกล้กัน แต่การกระจายรายสายจะไม่เหมือนกันเป๊ะ — ถ้าต้องการตัวเลขตามสูตรจริง ให้ดูหน้าแรก</p>
-    </section>
-
     <div class="kpis" id="kpis2"></div>
 
     <section class="panel">
-      <h2>อ่านค่าความไว: 1 นาทีที่ลดได้ แปลงเป็นอะไรบ้าง</h2>
-      <p class="hint">คำนวณจากจุดที่ตั้งค่าอยู่ตอนนี้ · ทั้งสองสาเหตุให้ %A เท่ากันต่อนาที แต่ให้ “ตัน” ไม่เท่ากัน เพราะนาทีของแต่ละสาเหตุตกอยู่คนละสายที่มีอัตราการผลิต (T/Hr) ต่างกัน</p>
-      <div class="sens" id="sens"></div>
+      <h2>ปุ่มเลื่อนรายเครื่อง PM1–PM5</h2>
+      <p class="hint">แต่ละเครื่องมี 2 ตัว — “รออาหารผง” เลื่อนได้ 0 ถึงค่าฐานของเครื่องนั้น (เลื่อนลง = แก้ starvation ได้มากขึ้น) และ “เคลียร์ไลน์” เลื่อนได้ 0–5,000 นาที (PM4/PM5 ปกติต้องเลื่อน <b>ขึ้น</b> เพราะเมื่อเดินจริงมากขึ้น รอบผลิตมากขึ้น ก็ต้องเคลียร์ไลน์มากขึ้น) · เลื่อนแล้วทุกค่าคำนวณใหม่ทันที โดย T/Hr คงเดิม</p>
+      <div class="presets" id="presets">
+        <button data-act="mixer3">จำลองแก้ mixer 3 เต็มที่</button>
+        <button data-act="reset">รีเซ็ตกลับค่าฐาน</button>
+      </div>
+      <p class="mono-note" id="presetNote"></p>
+      <div class="pmgrid" id="pmGrid"></div>
     </section>
 
     <section class="panel">
-      <h2>เวลาทั้งเดือนถูกใช้ไปกับอะไร</h2>
-      <p class="hint">เทียบงบเวลา 30 วันของทั้ง Tower (5 สายรวมกัน) ระหว่างปัจจุบันกับค่าที่ตั้งไว้</p>
-      <div class="legend" id="budgetLegend"></div>
-      <div id="budget"></div>
-    </section>
-
-    <div class="chart-grid dual">
-      <section class="panel">
-        <h2>ผลต่อ OEE รวม</h2>
-        <p class="hint">เส้นชันกว่า = คันโยกที่มีผลมากกว่า (เลื่อน slider แล้วจุดจะขยับตาม)</p>
-        <div class="legend">
-          <span><i class="sw" style="background:var(--g600)"></i> ปรับรออาหารผง</span>
-          <span><i class="sw" style="background:var(--amber)"></i> ปรับเคลียร์ไลน์</span>
-        </div>
-        <div id="resp1"></div>
-      </section>
-      <section class="panel">
-        <h2>ผลต่อผลผลิตรวม (ตัน / 30 วัน)</h2>
-        <p class="hint">แกนนอนคือ % ของนาทีที่เหลืออยู่เทียบกับปัจจุบัน</p>
-        <div class="legend">
-          <span><i class="sw" style="background:var(--g600)"></i> ปรับรออาหารผง</span>
-          <span><i class="sw" style="background:var(--amber)"></i> ปรับเคลียร์ไลน์</span>
-        </div>
-        <div id="resp2"></div>
-      </section>
-    </div>
-
-    <section class="panel">
-      <h2>ผลรายเครื่อง PM1–PM5 (เดือนมาตรฐาน 30 วัน)</h2>
-      <p class="hint">%P คงเดิมทุกสายเช่นเดิม — การลด downtime เพิ่มเวลาเดินเครื่อง ไม่ได้ทำให้เครื่องเดินเร็วขึ้น</p>
+      <h2>ตารางรายเครื่องแบบสด</h2>
+      <p class="hint">%P คงเดิมทุกสาย — การลด downtime เพิ่มเวลาเดินเครื่อง ไม่ได้ทำให้เครื่องเดินเร็วขึ้น</p>
       <div class="tbl-scroll">
         <table>
           <thead>
             <tr class="grp">
               <th rowspan="2" style="background:var(--g900);text-align:left;vertical-align:bottom">สาย</th>
-              <th class="b" colspan="4">ปัจจุบัน (เดือนมาตรฐาน)</th>
+              <th class="b" colspan="4">ฐาน (เดือนเฉลี่ย 30 วัน)</th>
               <th colspan="4">ตามค่าที่ตั้งไว้</th>
               <th colspan="2" style="background:var(--g900)">ส่วนต่าง</th>
             </tr>
             <tr class="sub2">
-              <th class="sep">BD&amp;DT (นาที)</th><th>%A</th><th>OEE</th><th>ตัน</th>
-              <th class="sep">BD&amp;DT (นาที)</th><th>%A</th><th>OEE</th><th>ตัน</th>
+              <th class="sep">BD&amp;DT</th><th>%A</th><th>OEE</th><th>Actual (ตัน)</th>
+              <th class="sep">BD&amp;DT</th><th>%A</th><th>OEE</th><th>Actual (ตัน)</th>
               <th class="sep">Δ OEE</th><th>Δ ตัน</th>
             </tr>
           </thead>
@@ -419,10 +369,47 @@ footer.foot code{background:#fff;border:1px solid var(--line);border-radius:5px;
       <p class="mono-note" id="capNote"></p>
     </section>
 
+    <section class="panel">
+      <h2>OEE รายเครื่อง · ฐาน เทียบ ค่าที่ตั้งไว้</h2>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--base)"></i> ฐาน (เดือนเฉลี่ย 30 วัน)</span>
+        <span><i class="sw" style="background:var(--scen)"></i> ตามค่าที่ตั้งไว้</span>
+      </div>
+      <div id="chart3"></div>
+    </section>
+
+    <section class="panel">
+      <h2>ตารางฐาน “เดือนเฉลี่ย 30 วัน” (ใช้ตรวจสอบความถูกต้อง)</h2>
+      <p class="hint">ทุกช่องคำนวณสดจากข้อมูลดิบสองเดือนในไฟล์ต้นทาง ไม่มีการ hardcode · ค่าสะสมปัดเป็นจำนวนเต็มนาที/ตันก่อนคำนวณ %A, %P, OEE</p>
+      <div class="tbl-scroll">
+        <table>
+          <thead><tr class="sub2">
+            <th style="text-align:left">PM</th><th>Total</th><th>BD&amp;DT</th><th>Planned</th><th>รออาหารผง</th><th>เคลียร์ไลน์</th><th>Target</th><th>T/Hr</th><th>Actual</th><th>%A</th><th>%P</th><th>OEE</th>
+          </tr></thead>
+          <tbody id="tbodyBase"></tbody>
+        </table>
+      </div>
+      <p class="mono-note">หมายเหตุการปัดเศษ: หน้านี้คำนวณจากค่าเต็มความละเอียดแล้วค่อยปัดตอนแสดงผล บางช่องจึงต่างจากตารางอ้างอิงไม่เกิน 0.02 จุด (PM1 OEE 67.44% เทียบ 67.43% · PM5 Actual 5,681 เทียบ 5,682 ตัน) เพราะตารางอ้างอิงปัด %A กับ %P ก่อนคูณกัน ส่วนแถวรวมที่นี่บวกจากค่ารายสายที่ปัดแล้ว จึงต่างจากการปัดยอดรวมโดยตรง 1 นาที/ตัน — ผลรวมระดับ Tower ตรงกันที่ OEE 66.43% และ 55,938–55,939 ตัน</p>
+    </section>
+
+    <section class="panel note">
+      <h2>capacity ที่ปลดล็อกได้ ต้องสื่อสารเป็น 3 คุณค่า</h2>
+      <div class="value-head">
+        <span class="hint" style="margin:0">กำลังผลิตที่เพิ่มขึ้น ณ ค่าที่ตั้งไว้:</span>
+        <span class="big" id="noteTon2">—</span>
+      </div>
+      <ol>
+        <li><b>รองรับตลาด External ที่ GP สูงกว่า ~6% โดยไม่ต้องขยายโรงงาน</b> — demand ภายในกำลังหด การเพิ่มกำลังผลิตจึงมีค่าตรงที่รับงาน margin สูงได้ด้วยสินทรัพย์เดิม</li>
+        <li><b>ลดต้นทุนต่อตัน</b> — เดินเครื่องเต็มประสิทธิภาพ กระจายต้นทุนคงที่ลงบนจำนวนตันที่มากขึ้น</li>
+        <li><b>ตัดความเสี่ยง single point of failure</b> — วันนี้เครื่องผสม 2 อยู่บนเส้นทางของ 3 สาย (PM3, PM4, PM5) ถ้าล่ม = ล้มพร้อมกัน 3 สาย</li>
+      </ol>
+    </section>
+
     <footer class="foot">
-      <p>ฐานข้อมูลของหน้านี้ = (เดือน 7 + เดือน 8) ÷ 55 วัน × 30 วัน · สูตร OEE เหมือนหน้าแรกทุกประการ · <code>BD&amp;DT ใหม่ = BD&amp;DT ฐาน + (รออาหารผงใหม่ − ฐาน) + (เคลียร์ไลน์ใหม่ − ฐาน)</code></p>
+      <p><code>BD&amp;DT ใหม่ = BD&amp;DT ฐาน + (รออาหารผง slider − ฐาน) + (เคลียร์ไลน์ slider − ฐาน)</code> · <code>Operating ใหม่ = Total − BD&amp;DT ใหม่ − Planned</code> · <code>Actual ใหม่ = T/Hr ฐาน × (Operating ใหม่ ÷ 60)</code> · <code>%A = Operating ÷ (Total − Planned)</code> · %P คงเดิม · <code>OEE = %A × %P × %Q</code></p>
     </footer>
   </div>
+</section>
 </section>
 
 </main>
@@ -771,43 +758,38 @@ document.getElementById("lineSeg").addEventListener("click", e=>{
 document.getElementById("fix").addEventListener("input", e=>{ state.fix = Number(e.target.value)/100; render(); });
 document.getElementById("clOn").addEventListener("change", e=>{ state.clearline = e.target.checked; render(); });
 
-/* ================= หน้า 2 : เดือนมาตรฐาน 30 วัน ================= */
-const DAYS = { m7:31, m8:24 }, NEW_DAYS = 30;
-const SCALE = NEW_DAYS / (DAYS.m7 + DAYS.m8);   // 30 ÷ 55 วัน
+/* ================= หน้า 2 : จำลองรายเครื่อง (เดือนเฉลี่ย 30 วัน) ================= */
+const DAYS_7 = 31, DAYS_8 = 24, NEW_DAYS = 30;
+const K30 = NEW_DAYS / (DAYS_7 + DAYS_8);        // 30 ÷ 55 วัน
+const avg30 = v7 => Math.round((v7[0] + v7[1]) * K30);
 
-/* สร้างฐาน "เดือนมาตรฐาน" จากสองเดือนจริง — รวมกันแล้วเฉลี่ยรายวัน แล้วคูณกลับเป็น 30 วัน */
-const AVG = (() => {
-  const lines = DATA.m7.lines.map((L,i) => {
-    const M = DATA.m8.lines[i];
-    return { name:L.name, target:L.target,
-             total:(L.total+M.total)*SCALE, bd:(L.bd+M.bd)*SCALE,
-             planned:(L.planned+M.planned)*SCALE, actual:(L.actual+M.actual)*SCALE };
-  });
-  const causes = {};
-  CAUSE_ORDER.forEach(c => {
-    const a = DATA.m7.causes[c] || [0,0,0,0,0], b = DATA.m8.causes[c] || [0,0,0,0,0];
-    causes[c] = a.map((v,i)=>(v+(b[i]||0))*SCALE);
-  });
-  return { lines, causes };
-})();
-const AVG_ST = AVG.causes["รออาหารผง"], AVG_CL = AVG.causes["เคลียร์ไลน์"];
-const ST_TOT = AVG_ST.reduce((a,b)=>a+b,0), CL_TOT = AVG_CL.reduce((a,b)=>a+b,0);
+/* ฐาน "เดือนเฉลี่ย 30 วัน" — คำนวณสดจากข้อมูลดิบสองเดือน */
+const AVG = DATA.m7.lines.map((L,i) => {
+  const M = DATA.m8.lines[i];
+  const total   = avg30([L.total, M.total]);
+  const bd      = avg30([L.bd, M.bd]);
+  const planned = avg30([L.planned, M.planned]);
+  const actual  = avg30([L.actual, M.actual]);
+  const st      = avg30([DATA.m7.causes["รออาหารผง"][i],  DATA.m8.causes["รออาหารผง"][i]]);
+  const cl      = avg30([DATA.m7.causes["เคลียร์ไลน์"][i], DATA.m8.causes["เคลียร์ไลน์"][i]]);
+  const op = total - bd - planned, avail = total - planned;
+  const thr = actual * 60 / op, p = thr / L.target, a = op / avail;
+  return { name:L.name, target:L.target, total, bd, planned, actual, st, cl,
+           op, avail, thr, p, a, oee:a*p };
+});
+/* baseline สำหรับปุ่ม "แก้ mixer 3 เต็มที่" */
+const ST_BASELINE = Math.round((AVG[0].st + AVG[1].st) / 2);            // เฉลี่ย PM1, PM2
+const CL_BASELINE = Math.round((AVG[0].cl + AVG[1].cl + AVG[2].cl) / 3); // เฉลี่ย PM1–PM3
 
-let w2 = { st:1, cl:1 };   // ตัวคูณของรออาหารผง / เคลียร์ไลน์
+/* ค่าปัจจุบันของ slider ทั้ง 10 ตัว */
+let pm = AVG.map(L => ({ st:L.st, cl:L.cl }));
 
-function computeAvg(fSt, fCl){
-  const rows = AVG.lines.map((L,i) => {
-    const avail = L.total - L.planned;
-    const op = L.total - L.bd - L.planned;
-    const thr = L.actual * 60 / op;              // T/Hr เดิม — ไม่เปลี่ยนตามการลด downtime
-    const p = thr / L.target;                    // %P คงเดิม
-    const st0 = AVG_ST[i], cl0 = AVG_CL[i];
-    const st1 = st0 * fSt, cl1 = cl0 * fCl;
-    const bd2 = Math.min(Math.max(L.bd + (st1-st0) + (cl1-cl0), 0), avail);
+function calc2(){
+  const rows = AVG.map((L,i) => {
+    const bd2 = Math.min(Math.max(L.bd + (pm[i].st - L.st) + (pm[i].cl - L.cl), 0), L.avail);
     const op2 = L.total - bd2 - L.planned;
-    return { name:L.name, total:L.total, planned:L.planned, avail, thr, p,
-             bd:L.bd, op, a:op/avail, oee:(op/avail)*p, actual:L.actual,
-             st0, cl0, st1, cl1, bd2, op2, a2:op2/avail, oee2:(op2/avail)*p, act2:thr*op2/60 };
+    const a2  = op2 / L.avail;
+    return Object.assign({}, L, { bd2, op2, a2, oee2:a2*L.p, act2:L.thr*op2/60 });
   });
   const agg = (opK, actK) => {
     const so = rows.reduce((s,r)=>s+r[opK],0), sd = rows.reduce((s,r)=>s+r.avail,0);
@@ -817,175 +799,120 @@ function computeAvg(fSt, fCl){
   return { rows, base:agg("op","actual"), now:agg("op2","act2") };
 }
 
-/* ตำแหน่ง slider ที่เทียบเท่ากับ scenario "แก้เครื่องผสม 3" ของหน้าแรก */
-const SPEC = (() => {
-  const sb = (AVG_ST[0]+AVG_ST[1])/2, cb = (AVG_CL[0]+AVG_CL[1]+AVG_CL[2])/3;
-  const st = AVG_ST.reduce((s,v,i)=> s + (i>=2 ? Math.min(v,sb) : v), 0);
-  const cl = AVG_CL.reduce((s,v,i)=> s + (i>=3 ? Math.max(v,cb) : v), 0);
-  return { st: Math.round(st/ST_TOT*100), cl: Math.round(cl/CL_TOT*100) };
+/* ---- การ์ด slider รายเครื่อง (สร้างครั้งเดียว ค่ามาจากข้อมูลจริง) ---- */
+document.getElementById("pmGrid").innerHTML = AVG.map((L,i) => `
+  <div class="pmcard">
+    <div class="pmhead"><b>${L.name}</b><span class="tg">Target ${L.target} T/Hr · เดินจริง ${L.thr.toFixed(2)} T/Hr</span></div>
+    <div class="slot">
+      <div class="slab"><span><i class="sw" style="background:var(--amber)"></i> รออาหารผง</span><b id="stv${i}">${min(L.st)}</b></div>
+      <input type="range" class="rng st" id="st${i}" data-i="${i}" data-k="st" min="0" max="${Math.ceil(L.st)}" step="1" value="${L.st}" aria-label="รออาหารผง ${L.name}">
+      <div class="ticks"><span>0</span><span>ฐาน ${min(L.st)} นาที</span></div>
+    </div>
+    <div class="slot">
+      <div class="slab"><span><i class="sw" style="background:#7a9ab5"></i> เคลียร์ไลน์</span><b id="clv${i}">${min(L.cl)}</b></div>
+      <input type="range" class="rng cl" id="cl${i}" data-i="${i}" data-k="cl" min="0" max="5000" step="1" value="${L.cl}" aria-label="เคลียร์ไลน์ ${L.name}">
+      <div class="ticks"><span>0</span><span>ฐาน ${min(L.cl)} นาที</span><span>5,000</span></div>
+    </div>
+    <div class="pmlive" id="live${i}"></div>
+  </div>`).join("");
+
+/* ---- ตารางฐาน (ไว้ตรวจสอบ) ---- */
+(function renderBaseTable(){
+  const so = AVG.reduce((s,r)=>s+r.op,0), sd = AVG.reduce((s,r)=>s+r.avail,0);
+  const A = so/sd, P = AVG.reduce((s,r)=>s+r.p*r.op,0)/so;
+  const cell = r => `<td>${min(r.total)}</td><td>${min(r.bd)}</td><td>${min(r.planned)}</td><td>${min(r.st)}</td><td>${min(r.cl)}</td><td>${r.target}</td><td>${r.thr.toFixed(2)}</td><td>${ton(r.actual)}</td><td>${pct(r.a)}</td><td>${pct(r.p)}</td><td><b>${pct(r.oee)}</b></td>`;
+  document.getElementById("tbodyBase").innerHTML =
+    AVG.map(r=>`<tr><td><b>${r.name}</b></td>${cell(r)}</tr>`).join("") +
+    `<tr class="total"><td>รวม</td><td>${min(AVG.reduce((s,r)=>s+r.total,0))}</td><td>${min(AVG.reduce((s,r)=>s+r.bd,0))}</td>` +
+    `<td>${min(AVG.reduce((s,r)=>s+r.planned,0))}</td><td>${min(AVG.reduce((s,r)=>s+r.st,0))}</td><td>${min(AVG.reduce((s,r)=>s+r.cl,0))}</td>` +
+    `<td>—</td><td>${(AVG.reduce((s,r)=>s+r.actual,0)*60/so).toFixed(2)}</td><td>${ton(AVG.reduce((s,r)=>s+r.actual,0))}</td>` +
+    `<td>${pct(A)}</td><td>${pct(P)}</td><td>${pct(A*P)}</td></tr>`;
 })();
 
-/* --- แกนสำหรับกราฟเส้น --- */
-function axisRange(lo, hi, ticks){
-  const span = (hi-lo) || 1, rough = span/(ticks||4);
-  const pw = Math.pow(10, Math.floor(Math.log10(rough))), n = rough/pw;
-  const step = (n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*pw;
-  return { min:Math.floor(lo/step)*step, max:Math.ceil(hi/step)*step, step };
-}
-function renderCurve(elId, series, fmt){
-  const W=560, H=290, pad={t:16,r:18,b:42,l:70};
+/* ---- กราฟแท่ง OEE รายเครื่อง ---- */
+function renderChart3(R){
+  const cats = R.rows.map(r=>({ name:r.name, v:[r.oee*100, r.oee2*100] }))
+    .concat([{ name:"รวม", v:[R.base.oee*100, R.now.oee*100], isTot:true }]);
+  const W=760, H=310, pad={t:22,r:12,b:44,l:56};
   const iw=W-pad.l-pad.r, ih=H-pad.t-pad.b;
-  const all = series.flatMap(se=>se.pts.map(pt=>pt.y));
-  const R = axisRange(Math.min(...all), Math.max(...all), 4);
-  const X = v => pad.l + (v/150)*iw;
-  const Y = v => pad.t + ih - ((v-R.min)/(R.max-R.min))*ih;
-  let g = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟเส้นตอบสนอง">`;
-  for(let v=R.min; v<=R.max+1e-9; v+=R.step){
-    g += `<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eaf0ec"/>`;
-    g += `<text x="${pad.l-9}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="#5b6f62">${fmt(v)}</text>`;
+  const sc = niceScale(Math.max(...cats.flatMap(c=>c.v))*1.12, 4), maxV = sc.max;
+  const y = v => pad.t + ih - (v/maxV)*ih;
+  const gw = iw/cats.length, bw = Math.min(38, gw*0.30), gap = 8;
+  let g = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="OEE รายเครื่อง ฐานเทียบค่าที่ตั้งไว้">`;
+  for(let v=0; v<=maxV+1e-9; v+=sc.step){
+    g += `<line x1="${pad.l}" x2="${W-pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v===0?"#c8d6cc":"#eaf0ec"}"/>`;
+    g += `<text x="${pad.l-9}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="#5b6f62">${v.toFixed(0)}%</text>`;
   }
-  for(let x=0; x<=150; x+=25){
-    g += `<line x1="${X(x)}" x2="${X(x)}" y1="${pad.t}" y2="${pad.t+ih}" stroke="${x===100?"#cbd8cf":"#f2f6f3"}" stroke-dasharray="${x===100?"4 3":""}"/>`;
-    g += `<text x="${X(x)}" y="${H-22}" text-anchor="middle" font-size="11" fill="#5b6f62">${x}%</text>`;
-  }
-  g += `<text x="${X(100)}" y="${H-7}" text-anchor="middle" font-size="10.5" fill="#93a29a">ปัจจุบัน</text>`;
-  series.forEach(se => {
-    g += `<polyline fill="none" stroke="${se.color}" stroke-width="2.4" stroke-linejoin="round" points="${se.pts.map(pt=>X(pt.x).toFixed(1)+","+Y(pt.y).toFixed(1)).join(" ")}"/>`;
+  cats.forEach((c,i)=>{
+    const cx = pad.l + gw*i + gw/2, x0 = cx-bw-gap/2, x1 = cx+gap/2, [vb,vs] = c.v;
+    g += `<rect x="${x0}" y="${y(vb)}" width="${bw}" height="${pad.t+ih-y(vb)}" rx="3" fill="${c.isTot?"#7d8fa0":"#93a7b8"}"/>`;
+    g += `<rect x="${x1}" y="${y(vs)}" width="${bw}" height="${pad.t+ih-y(vs)}" rx="3" fill="${c.isTot?"#15803d":"#16a34a"}"/>`;
+    g += `<text x="${x0+bw/2}" y="${y(vb)-6}" text-anchor="middle" font-size="10.5" fill="#64748b">${vb.toFixed(1)}%</text>`;
+    g += `<text x="${x1+bw/2}" y="${y(vs)-6}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#15803d">${vs.toFixed(1)}%</text>`;
+    g += `<text x="${cx}" y="${H-24}" text-anchor="middle" font-size="12.5" font-weight="${c.isTot?"700":"600"}" fill="#14261c">${esc(c.name)}</text>`;
+    if(vs-vb > 0.05) g += `<text x="${cx}" y="${H-9}" text-anchor="middle" font-size="11" fill="#15803d">${sgn(vs-vb,1)}</text>`;
+    else if(vb-vs > 0.05) g += `<text x="${cx}" y="${H-9}" text-anchor="middle" font-size="11" fill="#c2410c">${sgn(vs-vb,1)}</text>`;
   });
-  series.forEach(se => {
-    const cx = X(se.cur.x), cy = Y(se.cur.y);
-    g += `<circle cx="${cx}" cy="${cy}" r="5.5" fill="#fff" stroke="${se.color}" stroke-width="2.6"/>`;
-    g += `<text x="${cx}" y="${cy-11}" text-anchor="${cx>W-110?"end":"middle"}" font-size="11.5" font-weight="700" fill="${se.color}">${fmt(se.cur.y)}</text>`;
-  });
-  document.getElementById(elId).innerHTML = g + `</svg>`;
-}
-
-/* --- งบเวลาแบบแท่งซ้อน --- */
-const BUDGET_KEYS = [
-  { k:"op",  t:"เวลาเดินเครื่อง (Operating)", c:"#16a34a" },
-  { k:"st",  t:"รออาหารผง",                   c:"#e0952a" },
-  { k:"cl",  t:"เคลียร์ไลน์",                  c:"#7a9ab5" },
-  { k:"oth", t:"downtime อื่น",                c:"#b9c6d1" },
-  { k:"pl",  t:"Planned stop",                 c:"#dde5e0" }
-];
-function renderBudget(R){
-  const sum = f => R.rows.reduce((s,r)=>s+f(r),0);
-  const rows = [
-    { lab:"ปัจจุบัน", seg:{ op:sum(r=>r.op), st:sum(r=>r.st0), cl:sum(r=>r.cl0),
-        oth:sum(r=>r.bd-r.st0-r.cl0), pl:sum(r=>r.planned) } },
-    { lab:"ตามค่าที่ตั้งไว้", seg:{ op:sum(r=>r.op2), st:sum(r=>r.st1), cl:sum(r=>r.cl1),
-        oth:sum(r=>r.bd-r.st0-r.cl0), pl:sum(r=>r.planned) } }
-  ];
-  const total = sum(r=>r.total);
-  const W=760, rowH=56, pad={t:6,r:10,b:24,l:118};
-  const H = pad.t + rows.length*rowH + pad.b, iw = W-pad.l-pad.r;
-  let g = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="งบเวลาต่อเดือน">`;
-  rows.forEach((rw,i)=>{
-    const y = pad.t + i*rowH, bh = 34;
-    g += `<text x="${pad.l-12}" y="${y+bh/2+5}" text-anchor="end" font-size="13" font-weight="${i?700:400}" fill="${i?"#15803d":"#5b6f62"}">${esc(rw.lab)}</text>`;
-    let x = pad.l;
-    BUDGET_KEYS.forEach(bk=>{
-      const w = rw.seg[bk.k]/total*iw;
-      g += `<rect x="${x}" y="${y}" width="${Math.max(0,w)}" height="${bh}" fill="${bk.c}"/>`;
-      if(w > 38) g += `<text x="${x+w/2}" y="${y+bh/2+4}" text-anchor="middle" font-size="11" font-weight="600" fill="${bk.k==="op"?"#fff":(bk.k==="pl"?"#5b6f62":"#243b30")}">${min(rw.seg[bk.k])}</text>`;
-      x += w;
-    });
-    g += `<text x="${pad.l+iw}" y="${y+bh+15}" text-anchor="end" font-size="11" fill="#5b6f62">เดินเครื่อง ${(rw.seg.op/total*100).toFixed(1)}% ของเวลาทั้งหมด</text>`;
-  });
-  document.getElementById("budget").innerHTML = g + `</svg>`;
-  document.getElementById("budgetLegend").innerHTML =
-    BUDGET_KEYS.map(bk=>`<span><i class="sw" style="background:${bk.c}"></i> ${esc(bk.t)}</span>`).join("");
+  document.getElementById("chart3").innerHTML = g + `</svg>`;
 }
 
 function render2(){
-  const R = computeAvg(w2.st, w2.cl);
-  const base = R.base, now = R.now;
+  const R = calc2(), base = R.base, now = R.now;
 
-  /* แถบสรุปฐานข้อมูลบนหัวหน้า */
-  const tot = R.rows.reduce((s,r)=>s+r.total,0), bdT = R.rows.reduce((s,r)=>s+r.bd,0);
+  /* แถบสรุปฐานบนหัวหน้า */
   document.getElementById("avgStrip").innerHTML =
-    `<span class="chip">เวลารวม 5 สาย ${min(tot)} นาที</span><b>·</b>` +
-    `<span class="chip">BD&amp;DT ${min(bdT)} นาที</span><b>·</b>` +
-    `<span class="chip">รออาหารผง ${min(ST_TOT)} นาที</span><b>·</b>` +
-    `<span class="chip">เคลียร์ไลน์ ${min(CL_TOT)} นาที</span><b>·</b>` +
+    `<span class="chip">เวลารวม 5 สาย ${min(AVG.reduce((s,r)=>s+r.total,0))} นาที</span><b>·</b>` +
+    `<span class="chip">รออาหารผง ${min(AVG.reduce((s,r)=>s+r.st,0))} นาที</span><b>·</b>` +
+    `<span class="chip">เคลียร์ไลน์ ${min(AVG.reduce((s,r)=>s+r.cl,0))} นาที</span><b>·</b>` +
     `<span class="chip">ฐาน: OEE ${pct(base.oee)} · ${ton(base.actual)} ตัน</span>`;
 
-  /* ค่าบน slider */
-  const stMin = ST_TOT*w2.st, clMin = CL_TOT*w2.cl;
-  document.getElementById("stPct").textContent = Math.round(w2.st*100) + "%";
-  document.getElementById("clPct").textContent = Math.round(w2.cl*100) + "%";
-  document.getElementById("stMin").textContent = `= ${min(stMin)} นาที/เดือน (ทั้ง Tower)`;
-  document.getElementById("clMin").textContent = `= ${min(clMin)} นาที/เดือน (ทั้ง Tower)`;
-  document.getElementById("stCmp").innerHTML = `ฐาน ${min(ST_TOT)} นาที · ${w2.st<1?`ลดลง <b>${min(ST_TOT-stMin)}</b> นาที`:(w2.st>1?`เพิ่มขึ้น <b>${min(stMin-ST_TOT)}</b> นาที`:"เท่ากับปัจจุบัน")} · ตำแหน่งที่เทียบเท่ากับการแก้เครื่องผสม 3 คือ <b>${SPEC.st}%</b>`;
-  document.getElementById("clCmp").innerHTML = `ฐาน ${min(CL_TOT)} นาที · ${w2.cl<1?`ลดลง <b>${min(CL_TOT-clMin)}</b> นาที`:(w2.cl>1?`เพิ่มขึ้น <b>${min(clMin-CL_TOT)}</b> นาที`:"เท่ากับปัจจุบัน")} · หลังแก้เครื่องผสม 3 ค่านี้จะ<b>สูงขึ้น</b>เป็น <b>${SPEC.cl}%</b> เพราะเดินจริงมากขึ้น รอบผลิตมากขึ้น`;
-
-  /* การ์ดสรุป */
+  /* การ์ดสรุปด้านบน */
   document.getElementById("kpis2").innerHTML = kpiHTML([
-    { t:"OEE รวม", b:base.oee*100, s:now.oee*100, u:"%", dec:2, dtxt:"จุด OEE", max:100, bl:"ปัจจุบัน", sl:"ตามค่าที่ตั้งไว้" },
-    { t:"ผลผลิตรวม (30 วัน)", b:base.actual, s:now.actual, u:"ตัน", dec:0, dtxt:"ตัน/เดือน", bl:"ปัจจุบัน", sl:"ตามค่าที่ตั้งไว้" },
-    { t:"%A รวม (Availability)", b:base.a*100, s:now.a*100, u:"%", dec:2, dtxt:"จุด %A", max:100, bl:"ปัจจุบัน", sl:"ตามค่าที่ตั้งไว้" }
+    { t:"OEE รวม", b:base.oee*100, s:now.oee*100, u:"%", dec:2, dtxt:"จุด OEE", max:100, bl:"ฐาน", sl:"ค่าที่ตั้งไว้" },
+    { t:"ผลผลิตรวม (ตัน/เดือน)", b:base.actual, s:now.actual, u:"ตัน", dec:0, dtxt:"ตัน/เดือน", bl:"ฐาน", sl:"ค่าที่ตั้งไว้" },
+    { t:"%A รวม (Availability)", b:base.a*100, s:now.a*100, u:"%", dec:2, dtxt:"จุด %A", max:100, bl:"ฐาน", sl:"ค่าที่ตั้งไว้" }
   ]);
 
-  /* ความไวต่อ 1,000 นาที (ผลเป็นเชิงเส้น จึงคำนวณจากส่วนต่างจริง) */
-  const ref  = computeAvg(1, 1).now;                      // ผลเป็นเชิงเส้น จึงวัดความชันจากจุดฐาน
-  const dSt = computeAvg(1 - 1000/ST_TOT, 1).now;
-  const dCl = computeAvg(1, 1 - 1000/CL_TOT).now;
-  const perDay = now.actual/NEW_DAYS;
-  document.getElementById("sens").innerHTML = `
-    <div class="s"><div class="lab">ลด “รออาหารผง” 1,000 นาที/เดือน</div>
-      <div class="big">+${ton(dSt.actual-ref.actual)} ตัน</div>
-      <div class="sm">+${((dSt.oee-ref.oee)*100).toFixed(2)} จุด OEE · นาทีส่วนใหญ่ตกที่ PM4/PM5 ซึ่งเดินที่ ~14.5 T/Hr</div></div>
-    <div class="s"><div class="lab">ลด “เคลียร์ไลน์” 1,000 นาที/เดือน</div>
-      <div class="big">+${ton(dCl.actual-ref.actual)} ตัน</div>
-      <div class="sm">+${((dCl.oee-ref.oee)*100).toFixed(2)} จุด OEE · นาทีส่วนใหญ่ตกที่ PM1–PM3 ซึ่งเดินที่ ~25–30 T/Hr จึงได้ตันต่อนาทีมากกว่า</div></div>
-    <div class="s"><div class="lab">ผลรวม ณ ค่าที่ตั้งไว้ (เทียบปัจจุบัน)</div>
-      <div class="big">${sgn(now.actual-base.actual,0)} ตัน/เดือน</div>
-      <div class="sm">≈ ${sgn((now.actual-base.actual)/NEW_DAYS,0)} ตัน/วัน · เดือนนี้ผลิตได้ ${ton(perDay)} ตัน/วัน</div></div>`;
+  /* ตัวเลขกำกับ slider + สรุปสดในแต่ละการ์ด */
+  R.rows.forEach((r,i)=>{
+    const dSt = pm[i].st - r.st, dCl = pm[i].cl - r.cl, dTon = r.act2 - r.actual;
+    document.getElementById("stv"+i).innerHTML = `${min(pm[i].st)} <span>นาที</span>${dSt?` <em class="${dSt<0?"good":"bad"}">${sgn(dSt,0)}</em>`:""}`;
+    document.getElementById("clv"+i).innerHTML = `${min(pm[i].cl)} <span>นาที</span>${dCl?` <em class="${dCl<0?"good":"bad"}">${sgn(dCl,0)}</em>`:""}`;
+    document.getElementById("live"+i).innerHTML =
+      `<div><span>%A</span><b>${pct1(r.a)} → ${pct1(r.a2)}</b></div>` +
+      `<div><span>OEE</span><b>${pct1(r.oee)} → ${pct1(r.oee2)}</b></div>` +
+      `<div><span>ตัน</span><b>${ton(r.actual)} → ${ton(r.act2)}</b>${Math.abs(dTon)>0.5?` <em class="${dTon>0?"good":"bad"}">${sgn(dTon,0)}</em>`:""}</div>`;
+  });
 
-  /* กราฟเส้นตอบสนอง */
-  const sweep = [];
-  for(let x=0; x<=150; x+=5) sweep.push(x);
-  const stLine = sweep.map(x=>({ x, r:computeAvg(x/100, w2.cl).now }));
-  const clLine = sweep.map(x=>({ x, r:computeAvg(w2.st, x/100).now }));
-  renderCurve("resp1", [
-    { color:"#16a34a", pts:stLine.map(o=>({x:o.x,y:o.r.oee*100})), cur:{x:w2.st*100, y:now.oee*100} },
-    { color:"#e0952a", pts:clLine.map(o=>({x:o.x,y:o.r.oee*100})), cur:{x:w2.cl*100, y:now.oee*100} }
-  ], v => v.toFixed(1)+"%");
-  renderCurve("resp2", [
-    { color:"#16a34a", pts:stLine.map(o=>({x:o.x,y:o.r.actual})), cur:{x:w2.st*100, y:now.actual} },
-    { color:"#e0952a", pts:clLine.map(o=>({x:o.x,y:o.r.actual})), cur:{x:w2.cl*100, y:now.actual} }
-  ], v => Math.round(v).toLocaleString("th-TH"));
-
-  renderBudget(R);
-
-  /* ตารางรายเครื่อง */
-  const dO = R.rows.map(r=>r.oee2-r.oee);
-  const rank = dO.map((v,i)=>[Math.abs(v),i]).sort((a,b)=>b[0]-a[0]).slice(0,2).map(x=>x[1]);
-  const hot = new Set(dO.some(v=>Math.abs(v)>0.0001) ? rank : []);
-  let html = R.rows.map((r,i)=>{
-    const dt = r.act2-r.actual, d = (r.oee2-r.oee)*100;
-    const cls = d>0.005 ? "up" : (d<-0.005 ? "" : "flat");
-    return `<tr class="${hot.has(i)?"hot":""}">
-      <td><b>${r.name}</b>${hot.has(i)?'<span class="badge">ขยับมากสุด</span>':""}</td>
+  /* ตารางสด */
+  let html = R.rows.map(r=>{
+    const d = (r.oee2-r.oee)*100, dt = r.act2-r.actual;
+    const cls = d>0.005 ? "up" : (d<-0.005 ? "down" : "flat");
+    return `<tr>
+      <td><b>${r.name}</b></td>
       <td class="sep">${min(r.bd)}</td><td>${pct(r.a)}</td><td>${pct(r.oee)}</td><td>${ton(r.actual)}</td>
       <td class="sep">${min(r.bd2)}</td><td>${pct(r.a2)}</td><td><b>${pct(r.oee2)}</b></td><td><b>${ton(r.act2)}</b></td>
       <td class="sep ${cls}">${Math.abs(d)>0.005?sgn(d,2):"—"}</td>
-      <td class="${cls}">${Math.abs(dt)>0.5?sgn(dt,0):"—"}</td>
-    </tr>`;
+      <td class="${cls}">${Math.abs(dt)>0.5?sgn(dt,0):"—"}</td></tr>`;
   }).join("");
-  const dT = now.actual-base.actual, dOee = (now.oee-base.oee)*100;
-  const cls = dOee>0.005 ? "up" : (dOee<-0.005 ? "" : "flat");
+  const dT = now.actual-base.actual, dO = (now.oee-base.oee)*100;
+  const clsT = dO>0.005 ? "up" : (dO<-0.005 ? "down" : "flat");
   html += `<tr class="total"><td>รวม</td>
     <td class="sep">${min(R.rows.reduce((s,r)=>s+r.bd,0))}</td><td>${pct(base.a)}</td><td>${pct(base.oee)}</td><td>${ton(base.actual)}</td>
     <td class="sep">${min(R.rows.reduce((s,r)=>s+r.bd2,0))}</td><td>${pct(now.a)}</td><td>${pct(now.oee)}</td><td>${ton(now.actual)}</td>
-    <td class="sep ${cls}">${Math.abs(dOee)>0.005?sgn(dOee,2):"—"}</td>
-    <td class="${cls}">${Math.abs(dT)>0.5?sgn(dT,0):"—"}</td></tr>`;
+    <td class="sep ${clsT}">${Math.abs(dO)>0.005?sgn(dO,2):"—"}</td>
+    <td class="${clsT}">${Math.abs(dT)>0.5?sgn(dT,0):"—"}</td></tr>`;
   document.getElementById("tbody2").innerHTML = html;
 
   document.getElementById("capNote").innerHTML =
-    `ที่ค่านี้ Tower 3 เดินเครื่องรวม <b>${min(now.op)}</b> นาที (จากฐาน ${min(base.op)} นาที) ผลิตได้ <b>${ton(now.actual)}</b> ตันต่อเดือน 30 วัน — เทียบกับฐาน <b>${sgn(dT,0)} ตัน</b> และ <b>${sgn(dOee,2)} จุด OEE</b>`;
+    `ที่ค่านี้ Tower 3 เดินเครื่องรวม <b>${min(now.op)}</b> นาที (ฐาน ${min(base.op)} นาที) ผลิตได้ <b>${ton(now.actual)}</b> ตันต่อเดือน 30 วัน — เทียบกับฐาน <b>${sgn(dT,0)} ตัน</b> และ <b>${sgn(dO,2)} จุด OEE</b>`;
+  document.getElementById("presetNote").innerHTML =
+    `ปุ่ม <b>จำลองแก้ mixer 3 เต็มที่</b> = ตั้งรออาหารผงของ PM3/PM4/PM5 ลงสู่ baseline <b>${min(ST_BASELINE)}</b> นาที (ค่าเฉลี่ย PM1, PM2 ที่อยู่บน mixer 1 อิสระ) และตั้งเคลียร์ไลน์ของ PM4/PM5 ขึ้นสู่ baseline <b>${min(CL_BASELINE)}</b> นาที (ค่าเฉลี่ย PM1–PM3)`;
+  document.getElementById("noteTon2").textContent =
+    `${sgn(dT,0)} ตัน/เดือน ≈ ${sgn(dT/NEW_DAYS,0)} ตัน/วัน`;
 
-  updateSideStat(now.oee, now.actual, "เดือนมาตรฐาน 30 วัน");
+  renderChart3(R);
+  updateSideStat(now.oee, now.actual, "เดือนเฉลี่ย 30 วัน");
 }
 
 function updateSideStat(oee, tons, label){
@@ -995,17 +922,29 @@ function updateSideStat(oee, tons, label){
      <div><span>ผลผลิตรวม</span><b>${ton(tons)} ต.</b></div>`;
 }
 
-/* --- ปุ่มบนหน้า 2 --- */
-document.getElementById("stSlider").addEventListener("input", e=>{ w2.st = Number(e.target.value)/100; render2(); });
-document.getElementById("clSlider").addEventListener("input", e=>{ w2.cl = Number(e.target.value)/100; render2(); });
+/* ---- ปุ่มและ slider ของหน้า 2 ---- */
+function syncSliders(){
+  pm.forEach((v,i)=>{
+    document.getElementById("st"+i).value = v.st;
+    document.getElementById("cl"+i).value = v.cl;
+  });
+}
+document.getElementById("pmGrid").addEventListener("input", e=>{
+  const el = e.target.closest("input[type=range]"); if(!el) return;
+  pm[Number(el.dataset.i)][el.dataset.k] = Number(el.value);
+  render2();
+});
 document.getElementById("presets").addEventListener("click", e=>{
   const b = e.target.closest("button"); if(!b) return;
-  const st = b.dataset.preset === "spec" ? SPEC.st : Number(b.dataset.st);
-  const cl = b.dataset.preset === "spec" ? SPEC.cl : Number(b.dataset.cl);
-  w2 = { st: st/100, cl: cl/100 };
-  document.getElementById("stSlider").value = st;
-  document.getElementById("clSlider").value = cl;
-  render2();
+  if(b.dataset.act === "reset"){
+    pm = AVG.map(L=>({ st:L.st, cl:L.cl }));
+  } else {                                   // จำลองแก้ mixer 3 เต็มที่
+    pm = AVG.map((L,i)=>({
+      st: i>=2 ? Math.min(L.st, ST_BASELINE) : L.st,
+      cl: i>=3 ? Math.max(L.cl, CL_BASELINE) : L.cl
+    }));
+  }
+  syncSliders(); render2();
 });
 
 /* --- สลับหน้า --- */
