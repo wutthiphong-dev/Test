@@ -232,3 +232,102 @@ main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 80px; display: flex
   .file-item { grid-template-columns: 1fr; }
   .file-actions { justify-content: flex-start; }
 }
+
+/* ============ ตั้งค่า AI ============ */
+.setting-ai {
+  grid-column: 1 / -1;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px dashed var(--border);
+  padding-top: 12px;
+}
+.ai-head { display: flex; flex-direction: column; }
+.ai-head small { color: var(--muted); font-size: 12.5px; }
+.ai-privacy {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text);
+  background: var(--warn-bg);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.ai-status-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ai-status-text { font-size: 12.5px; color: var(--muted); }
+.ai-key-row, .ai-model-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ai-input {
+  font: inherit; font-size: 13.5px; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  flex: 1; min-width: 220px;
+}
+.ai-input-sm { flex: 0 1 220px; min-width: 160px; }
+.ai-model-row label { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); }
+.ai-model-row select {
+  font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+}
+.ai-help { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+.ai-help code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
+
+/* ============ แท็บตรวจ & แก้ด้วย AI ============ */
+.ai-pane { flex: 1; min-height: 0; display: flex; }
+.ai-text {
+  flex: 1; overflow: auto; padding: 16px 20px; line-height: 2.1; font-size: 14.5px;
+  white-space: pre-wrap; word-break: break-word;
+}
+.ai-text mark {
+  border-radius: 4px; padding: 1px 2px; background: var(--warn-bg); color: inherit;
+  box-shadow: inset 0 -2px 0 var(--warn);
+}
+.ai-text mark.fixed { background: var(--ok-bg); box-shadow: inset 0 -2px 0 var(--ok); }
+.ai-text mark.active { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.ai-sidebar {
+  width: 360px; flex-shrink: 0; border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; background: var(--panel-2);
+}
+.ai-side-head { display: flex; gap: 8px; align-items: flex-start; padding: 12px 14px 8px; }
+.ai-side-title { flex: 1; display: flex; flex-direction: column; }
+.ai-side-title small { color: var(--muted); font-size: 12px; }
+.ai-side-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 0 14px 10px; }
+.ai-toggle { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+.ai-confirm {
+  margin: 0 14px 10px; padding: 10px 12px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--accent); font-size: 13px; line-height: 1.7;
+}
+.ai-confirm .ai-confirm-actions { display: flex; gap: 8px; margin-top: 8px; }
+.ai-progress { padding: 0 14px 10px; }
+.ai-progress small { color: var(--muted); font-size: 12px; }
+.ai-bulk { display: flex; gap: 8px; padding: 0 14px 10px; }
+.ai-issues { list-style: none; margin: 0; padding: 0 8px 16px; overflow: auto; flex: 1; }
+.ai-issue {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; margin: 0 6px 8px; font-size: 13px;
+}
+.ai-issue.is-accepted { border-color: var(--ok); }
+.ai-issue.is-rejected { opacity: .6; }
+.ai-issue.is-error { border-color: var(--err); }
+.ai-issue-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.ai-issue-head .badge { font-size: 11px; }
+.ai-issue-reason { color: var(--muted); font-size: 12px; flex: 1; }
+.ai-issue-context { color: var(--muted); font-size: 12.5px; line-height: 1.8; margin-bottom: 6px; }
+.ai-issue-context b { color: var(--text); background: var(--warn-bg); border-radius: 3px; padding: 0 3px; }
+.ai-diff { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+.ai-diff-row { display: flex; gap: 6px; align-items: baseline; line-height: 1.8; }
+.ai-diff-tag { flex-shrink: 0; font-size: 11px; color: var(--muted); width: 34px; }
+.ai-diff-old { color: var(--err); text-decoration: line-through; text-decoration-thickness: 1px; }
+.ai-diff-new { color: var(--ok); font-weight: 600; }
+.ai-issue-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.ai-empty { color: var(--muted); font-size: 13px; padding: 0 20px 16px; line-height: 1.8; }
+.ai-spinner {
+  display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  animation: ai-spin .8s linear infinite; vertical-align: -1px;
+}
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 860px) {
+  .ai-pane { flex-direction: column; }
+  .ai-sidebar { width: auto; border-left: none; border-top: 1px solid var(--border); max-height: 55%; }
+}

@@ -186,7 +186,14 @@ function fixToUnicode(embeddedFont, texts) {
   emb.glyphCache.value = [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
-async function makeThai() {
+/**
+ * @param {{fixEncoding?:boolean, out?:string}} [options]
+ *   fixEncoding=false จะได้ไฟล์ที่ ToUnicode เพี้ยน (สระ/วรรณยุกต์กลายเป็นอักขระแปลก ๆ)
+ *   ซึ่งเป็นอาการจริงของ PDF ภาษาไทยจำนวนมาก ใช้ทดสอบตัวสแกนจุดปัญหาและการแก้ด้วย AI
+ */
+async function makeThai(options = {}) {
+  const fixEncoding = options.fixEncoding !== false;
+  const outName = options.out || 'sample-th.pdf';
   const regularPath = firstExisting(THAI_FONT_CANDIDATES);
   const boldPath = firstExisting(THAI_FONT_BOLD_CANDIDATES) || regularPath;
   if (!regularPath) {
@@ -315,9 +322,11 @@ async function makeThai() {
     'ผลต่าง หมายถึง ส่วนต่างระหว่างยอดในระบบกับยอดที่นับได้',
   ]);
 
-  fixToUnicode(regular, drawn);
-  fixToUnicode(bold, drawn);
-  fs.writeFileSync(path.join(OUT, 'sample-th.pdf'), await doc.save());
+  if (fixEncoding) {
+    fixToUnicode(regular, drawn);
+    fixToUnicode(bold, drawn);
+  }
+  fs.writeFileSync(path.join(OUT, outName), await doc.save());
 }
 
 /* ---------- เอกสารที่เป็นภาพสแกน (ไม่มี text layer) ---------- */
@@ -385,6 +394,7 @@ function makeBroken() {
 (async () => {
   await makeEnglish();
   await makeThai();
+  await makeThai({ fixEncoding: false, out: 'sample-th-broken.pdf' });
   await makeScanned();
   makeBroken();
   if (process.argv.includes('--large')) await makeLarge();

@@ -1,4 +1,8 @@
 node_modules/
+# ความลับของเครื่องคุณเอง (Gemini API key) — ห้าม commit เด็ดขาด
+.env
+.env.tmp
+.env.local
 # ไฟล์ตัวอย่างขนาดใหญ่ สร้างใหม่ได้ด้วย: node test/make-fixtures.js --large
 test/fixtures/sample-large.pdf
 .DS_Store

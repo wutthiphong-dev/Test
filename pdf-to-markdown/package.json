@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node server.js",
     "start:python": "python3 server.py",
-    "test": "node test/run-tests.mjs",
+    "test": "node test/run-tests.mjs && node test/api-test.mjs",
+    "test:engine": "node test/run-tests.mjs",
+    "test:api": "node test/api-test.mjs",
+    "mock:gemini": "node test/mock-gemini.mjs 8790",
     "fixtures": "node test/make-fixtures.js"
   },
   "engines": {

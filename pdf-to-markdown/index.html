@@ -89,6 +89,57 @@
         </select>
       </label>
 
+
+      <div class="setting setting-ai">
+        <div class="ai-head">
+          <b>✨ แก้ข้อความที่เพี้ยนด้วย AI (Google Gemini)</b>
+          <small>
+            ใช้เมื่อ PDF ภาษาไทยมีสระ/วรรณยุกต์หายจากปัญหา font encoding เช่น “ฝˡาย” ที่ควรเป็น “ฝ่าย”
+            ซึ่งซ่อมด้วยกฎอัตโนมัติไม่ได้
+          </small>
+        </div>
+        <p class="ai-privacy">
+          ⚠️ <b>ฟีเจอร์นี้เป็นส่วนเดียวของแอปที่ต้องใช้อินเทอร์เน็ต</b> —
+          จะส่งเฉพาะ <b>ช่วงข้อความที่ตรวจพบว่าเพี้ยน พร้อมย่อหน้าที่อยู่รอบ ๆ</b> ไปยัง Google Gemini
+          เพื่อให้เดาคำที่ถูกต้อง ไม่มีการอัปโหลดไฟล์ PDF และไม่ส่งส่วนอื่นของเอกสารออกไป
+          ถ้าไม่ต้องการใช้ ก็ปล่อยว่างไว้ได้ ฟีเจอร์อื่นทั้งหมดยังทำงานออฟไลน์ตามปกติ
+        </p>
+        <div class="ai-status-row">
+          <span id="ai-status-badge" class="badge">กำลังตรวจสอบ…</span>
+          <span id="ai-status-text" class="ai-status-text"></span>
+        </div>
+        <div class="ai-key-row">
+          <input type="password" id="ai-key-input" class="ai-input" autocomplete="off" spellcheck="false"
+                 placeholder="วาง Gemini API key ที่นี่ (ขึ้นต้นด้วย AIza…)">
+          <button id="ai-key-save" class="btn btn-sm btn-primary">บันทึกคีย์</button>
+          <button id="ai-key-test" class="btn btn-sm">ทดสอบคีย์</button>
+          <button id="ai-key-clear" class="btn btn-sm">ลบคีย์</button>
+        </div>
+        <div class="ai-model-row">
+          <label>โมเดล
+            <input type="text" id="ai-model-input" class="ai-input ai-input-sm" list="ai-model-list"
+                   placeholder="gemini-2.5-flash-lite" spellcheck="false">
+            <datalist id="ai-model-list">
+              <option value="gemini-2.5-flash-lite"></option>
+              <option value="gemini-2.5-flash"></option>
+            </datalist>
+          </label>
+          <button id="ai-model-refresh" class="btn btn-sm">โหลดรายชื่อโมเดลจากคีย์นี้</button>
+          <label class="ai-toggle">พร้อมกันสูงสุด
+            <select id="ai-concurrency">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+            </select>
+          </label>
+        </div>
+        <p class="ai-help">
+          ขอคีย์ฟรีได้ที่ <b>aistudio.google.com/apikey</b> — คีย์จะถูกเก็บไว้ในไฟล์
+          <code id="ai-env-name">.env</code> บนเครื่องคุณเท่านั้น (อยู่ใน .gitignore แล้ว)
+          หน้าเว็บนี้ไม่เคยเห็นคีย์ และทุกคำขอถูกส่งผ่าน local server
+        </p>
+      </div>
       <div class="setting setting-ocr">
         <label class="ocr-head">
           <input type="checkbox" id="set-ocr">
@@ -170,12 +221,42 @@
       <div class="tabs">
         <button class="tab active" data-tab="edit">แก้ไข Markdown</button>
         <button class="tab" data-tab="render">ดูตัวอย่าง</button>
+        <button class="tab" data-tab="ai">ตรวจ &amp; แก้ด้วย AI <span id="tab-ai-count" class="badge"></span></button>
       </div>
       <button id="preview-close" class="btn btn-icon" aria-label="ปิด">✕</button>
     </div>
     <div class="modal-body">
       <textarea id="preview-editor" class="editor" spellcheck="false"></textarea>
       <div id="preview-render" class="render hidden"></div>
+      <div id="preview-ai" class="ai-pane hidden">
+        <div id="ai-text" class="ai-text" aria-label="ข้อความพร้อมไฮไลต์จุดที่น่าสงสัย"></div>
+        <aside class="ai-sidebar">
+          <div class="ai-side-head">
+            <div class="ai-side-title">
+              <b id="ai-summary">ยังไม่ได้สแกน</b>
+              <small id="ai-model-line"></small>
+            </div>
+            <button id="ai-rescan" class="btn btn-sm">🔍 สแกนใหม่</button>
+          </div>
+          <div class="ai-side-actions">
+            <button id="ai-fix-all" class="btn btn-sm btn-primary">✨ แก้ทั้งหมดด้วย AI</button>
+            <button id="ai-stop" class="btn btn-sm btn-danger hidden">■ หยุด</button>
+            <label class="ai-toggle"><input type="checkbox" id="ai-include-medium" checked> รวมจุดที่ไม่แน่ใจ</label>
+          </div>
+          <div id="ai-confirm" class="ai-confirm hidden"></div>
+          <div id="ai-run-progress" class="ai-progress hidden">
+            <div class="progress"><div id="ai-progress-bar" class="progress-fill"></div></div>
+            <small id="ai-progress-label"></small>
+          </div>
+          <div id="ai-bulk" class="ai-bulk hidden">
+            <button id="ai-accept-all" class="btn btn-sm">✓ ยอมรับทั้งหมด</button>
+            <button id="ai-reject-all" class="btn btn-sm">✕ ปฏิเสธทั้งหมด</button>
+          </div>
+          <ul id="ai-issue-list" class="ai-issues"></ul>
+          <p id="ai-empty" class="ai-empty">กด “สแกนใหม่” เพื่อค้นหาจุดที่อาจเพี้ยนจาก font encoding</p>
+        </aside>
+      </div>
+
     </div>
     <div class="modal-foot">
       <span id="preview-meta" class="meta"></span>

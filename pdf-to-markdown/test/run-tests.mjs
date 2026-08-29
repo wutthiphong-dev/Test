@@ -13,6 +13,7 @@ import { convertFile } from './convert-file.mjs';
 import { repairThai } from '../js/core/thai.js';
 import { looksLikePageNumber, normalizeForCompare } from '../js/core/headerfooter.js';
 import { matchListItem, joinWrapped } from '../js/core/markdown.js';
+import { scanIssues, summarizeIssues, validateSuggestion, hasDamage } from '../js/core/issues.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name) => path.join(here, 'fixtures', name);
@@ -99,6 +100,39 @@ section('sample-scanned.pdf (หน้าสแกน ไม่มี text layer
   check('เตือนว่าหน้านี้อาจเป็นภาพสแกน', warnings.some((w) => w.type === 'low-text'));
   check('เตือนระดับเอกสารว่าน่าจะเป็นไฟล์สแกน', warnings.some((w) => w.type === 'scanned-doc'));
   check('ผลลัพธ์ว่าง ไม่มีขยะ', markdown.trim().length === 0);
+}
+
+/* ---------------- ตัวสแกนจุดที่ font encoding เพี้ยน ---------------- */
+section('ตัวสแกนจุดข้อความเพี้ยน (ใช้กับฟีเจอร์แก้ด้วย AI)');
+{
+  const broken = await convertFile(fixture('sample-th-broken.pdf'));
+  const issues = scanIssues(broken.markdown);
+  const sum = summarizeIssues(issues);
+  check('เจอจุดที่เพี้ยนในไฟล์ที่ ToUnicode เสีย', issues.length > 10, issues.length + ' จุด');
+  check('ทุกจุดมีย่อหน้าเป็นบริบทติดมาด้วย', issues.every((i) => i.context && i.context.length > i.text.length));
+  check('ช่วงข้อความที่ส่งให้ AI สั้นพอ (ไม่ส่งทั้งย่อหน้าไปแก้)', issues.every((i) => i.length <= 30));
+  check('ระบุตำแหน่งในข้อความได้ถูกต้อง',
+    issues.every((i) => broken.markdown.slice(i.index, i.index + i.length) === i.text));
+  check('บอกเหตุผลของแต่ละจุด', issues.every((i) => i.reasons.length > 0));
+  check('สรุปจำนวนครั้งที่ต้องเรียก AI ได้', sum.unique > 0 && sum.unique <= sum.total);
+
+  const clean = await convertFile(fixture('sample-th.pdf'));
+  check('ไฟล์ไทยที่ปกติต้องไม่ถูกแจ้งเตือน', scanIssues(clean.markdown).length === 0,
+    scanIssues(clean.markdown).map((i) => i.text).join(' | '));
+  const en = await convertFile(fixture('sample-en.pdf'));
+  check('เอกสารภาษาอังกฤษล้วนต้องไม่ถูกแจ้งเตือน', scanIssues(en.markdown).length === 0);
+}
+
+section('การตรวจคำตอบจาก AI ก่อนนำไปใช้');
+{
+  check('รับคำตอบที่แก้ถูกต้อง', validateSuggestion('ฝˡายบัญชี', 'ฝ่ายบัญชี').ok);
+  check('ตัดเครื่องหมายคำพูดที่โมเดลใส่มาให้', validateSuggestion('ฝˡาย', '"ฝ่าย"').text === 'ฝ่าย');
+  check('ปฏิเสธคำตอบหลายบรรทัด', !validateSuggestion('ฝˡาย', 'ฝ่าย\nอธิบายเพิ่ม').ok);
+  check('ปฏิเสธคำตอบที่ยาวผิดปกติ', !validateSuggestion('ฝˡาย', 'ฝ่ายบัญชีของบริษัทแห่งนี้ทำงานหนักมากจริง ๆ').ok);
+  check('ปฏิเสธคำตอบที่ไม่เปลี่ยนอะไรเลย', !validateSuggestion('ฝˡาย', 'ฝˡาย').ok);
+  check('ปฏิเสธคำตอบที่ยังมีอักขระเพี้ยน', !validateSuggestion('ฝˡายบัญชี', 'ฝˡายบัญชี!').ok);
+  check('ปฏิเสธคำตอบที่ไม่มีภาษาไทย', !validateSuggestion('ฝˡาย', 'department').ok);
+  check('รู้ว่าข้อความไหนยังเพี้ยนอยู่', hasDamage('ทัˣงหมด') && !hasDamage('ทั้งหมด'));
 }
 
 /* ---------------- ไฟล์เสีย ---------------- */

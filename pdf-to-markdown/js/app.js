@@ -6,6 +6,8 @@ import { convertPdf, DEFAULT_SETTINGS, isCancelled } from './core/convert.js';
 import { createImageExtractor } from './images.js';
 import { OcrEngine } from './ocr.js';
 import { renderMarkdown } from './ui/markdown-view.js';
+import { AiClient } from './ai-client.js';
+import { createAiPanel, countIssues } from './ui/ai-panel.js';
 import {
   buildZip,
   downloadBlob,
@@ -29,6 +31,9 @@ const state = {
   ocr: null,
   seq: 0,
   previewJob: null,
+  aiClient: null,
+  aiPanel: null,
+  aiStatus: null,
 };
 
 /* ================================================================
@@ -171,6 +176,7 @@ function addFiles(fileList) {
       warnings: [],
       images: [],
       stats: null,
+      issueCount: 0,
       error: null,
       controller: null,
       imageUrls: new Map(),
@@ -244,6 +250,12 @@ function renderJob(job) {
       const im = document.createElement('span');
       im.textContent = 'รูปภาพ ' + job.images.length + ' ไฟล์';
       meta.appendChild(im);
+    }
+    if (job.issueCount) {
+      const iss = document.createElement('span');
+      iss.className = 'badge badge-warn';
+      iss.textContent = 'ข้อความน่าสงสัย ' + job.issueCount + ' จุด';
+      meta.appendChild(iss);
     }
   }
   main.appendChild(name);
@@ -449,6 +461,10 @@ async function runJob(job, settings) {
     job.warnings = result.warnings;
     job.stats = result.stats;
     job.images = result.images;
+    job.issueCount = countIssues(result.markdown);
+    if (job.issueCount) {
+      log('warn', job.file.name + ': พบข้อความที่อาจเพี้ยนจาก font encoding ' + job.issueCount + ' จุด — เปิดหน้าพรีวิวแล้วใช้แท็บ “ตรวจ & แก้ด้วย AI” ได้');
+    }
     job.status = 'done';
     job.progress = 1;
     job.pageInfo = result.stats.pages + ' หน้า';
@@ -636,6 +652,7 @@ function openPreview(job) {
   switchTab('edit');
   $('preview-overlay').classList.remove('hidden');
   $('preview-editor').focus();
+  if (state.aiPanel) state.aiPanel.openFor(job, state.aiStatus ? state.aiStatus.model : '');
 }
 
 function updatePreviewMeta() {
@@ -650,15 +667,16 @@ function updatePreviewMeta() {
 
 function switchTab(tab) {
   for (const el of document.querySelectorAll('.tab')) el.classList.toggle('active', el.dataset.tab === tab);
-  const isEdit = tab === 'edit';
-  $('preview-editor').classList.toggle('hidden', !isEdit);
-  $('preview-render').classList.toggle('hidden', isEdit);
-  if (!isEdit) {
+  $('preview-editor').classList.toggle('hidden', tab !== 'edit');
+  $('preview-render').classList.toggle('hidden', tab !== 'render');
+  $('preview-ai').classList.toggle('hidden', tab !== 'ai');
+  if (tab === 'render') {
     const job = state.previewJob;
     $('preview-render').innerHTML = renderMarkdown($('preview-editor').value, {
       resolveImage: (src) => (job ? imageUrlFor(job, src) : null),
     });
   }
+  if (tab === 'ai' && state.aiPanel) state.aiPanel.refresh();
 }
 
 function closePreview() {
@@ -759,10 +777,161 @@ function initDropzone() {
   window.addEventListener('drop', (e) => e.preventDefault());
 }
 
+/* ================================================================
+   ฟีเจอร์แก้ข้อความด้วย AI (Google Gemini ผ่าน local server)
+   ================================================================ */
+function setAiBadge(kind, text) {
+  const badge = $('ai-status-badge');
+  badge.className = 'badge' + (kind ? ' badge-' + kind : '');
+  badge.textContent = text;
+}
+
+async function refreshAiStatus() {
+  try {
+    const st = await state.aiClient.status();
+    state.aiStatus = st;
+    $('ai-env-name').textContent = st.envFile || '.env';
+    if (!$('ai-model-input').value) $('ai-model-input').value = st.model || '';
+    if (state.aiPanel) state.aiPanel.setModel(st.model);
+    if (st.configured) {
+      setAiBadge('ok', 'ตั้งค่าคีย์แล้ว');
+      $('ai-status-text').textContent =
+        'คีย์ ' + st.keyHint + ' • โมเดล ' + st.model +
+        (st.source === 'environment' ? ' • อ่านจาก environment variable' : ' • เก็บอยู่ในไฟล์ ' + st.envFile);
+    } else {
+      setAiBadge('', 'ยังไม่ได้ตั้งค่าคีย์');
+      $('ai-status-text').textContent = 'ใส่ Gemini API key แล้วกดบันทึก จึงจะใช้ปุ่มแก้ด้วย AI ได้';
+    }
+    return st;
+  } catch (err) {
+    setAiBadge('err', 'ต่อ local server ไม่ได้');
+    $('ai-status-text').textContent = err.message;
+    return null;
+  }
+}
+
+function initAi() {
+  let concurrency = 3;
+  try {
+    concurrency = parseInt(localStorage.getItem('pdf2md-ai-concurrency') || '3', 10) || 3;
+  } catch {
+    concurrency = 3;
+  }
+  $('ai-concurrency').value = String(concurrency);
+
+  state.aiClient = new AiClient({ concurrency, onLog: (level, msg) => log(level, msg) });
+  state.aiPanel = createAiPanel({
+    client: state.aiClient,
+    onLog: (level, msg) => log(level, msg),
+    toast,
+    getText: () => $('preview-editor').value,
+    setText: (text) => {
+      $('preview-editor').value = text;
+    },
+    onApplied: () => {
+      const job = state.previewJob;
+      if (!job) return;
+      job.markdown = $('preview-editor').value;
+      job.edited = job.markdown !== job.originalMarkdown;
+      job.issueCount = countIssues(job.markdown);
+      updateJobView(job);
+      updatePreviewMeta();
+    },
+  });
+
+  $('ai-concurrency').addEventListener('change', () => {
+    const value = Math.max(1, Math.min(4, parseInt($('ai-concurrency').value, 10) || 3));
+    state.aiClient.concurrency = value;
+    try {
+      localStorage.setItem('pdf2md-ai-concurrency', String(value));
+    } catch {
+      /* ไม่เป็นไร */
+    }
+  });
+
+  $('ai-key-save').addEventListener('click', async () => {
+    const input = $('ai-key-input');
+    const key = input.value.trim();
+    const model = $('ai-model-input').value.trim();
+    if (!key && !model) {
+      toast('ยังไม่ได้ใส่คีย์');
+      return;
+    }
+    setAiBadge('run', 'กำลังบันทึก…');
+    try {
+      await state.aiClient.saveKey(key || undefined, model || undefined);
+      input.value = ''; // ไม่เก็บคีย์ค้างไว้ในหน้าเว็บ
+      await refreshAiStatus();
+      toast('บันทึกการตั้งค่า Gemini แล้ว');
+      log('ok', 'บันทึก Gemini API key ลงไฟล์ .env ฝั่งเซิร์ฟเวอร์แล้ว (หน้าเว็บไม่เก็บคีย์ไว้)');
+    } catch (err) {
+      setAiBadge('err', 'บันทึกไม่สำเร็จ');
+      $('ai-status-text').textContent = err.message;
+      log('error', 'บันทึกคีย์ไม่สำเร็จ: ' + err.message);
+    }
+  });
+
+  $('ai-key-test').addEventListener('click', async () => {
+    setAiBadge('run', 'กำลังทดสอบ…');
+    $('ai-status-text').textContent = 'กำลังเรียก Gemini ด้วยข้อความสั้น ๆ…';
+    try {
+      const res = await state.aiClient.testKey($('ai-model-input').value.trim() || undefined);
+      setAiBadge('ok', 'คีย์ใช้งานได้');
+      $('ai-status-text').textContent =
+        'ตอบกลับว่า “' + res.reply + '” • โมเดล ' + res.model + ' • ' + res.latencyMs + ' ms';
+      log('ok', 'ทดสอบ Gemini สำเร็จ (' + res.model + ', ' + res.latencyMs + ' ms)');
+      toast('คีย์ใช้งานได้');
+    } catch (err) {
+      setAiBadge('err', 'ใช้งานไม่ได้');
+      $('ai-status-text').textContent =
+        err.status === 428 ? 'ยังไม่ได้ตั้งค่าคีย์' : err.message;
+      log('error', 'ทดสอบ Gemini ไม่สำเร็จ: ' + err.message);
+    }
+  });
+
+  $('ai-key-clear').addEventListener('click', async () => {
+    try {
+      await state.aiClient.saveKey('');
+      state.aiClient.clearCache();
+      await refreshAiStatus();
+      toast('ลบคีย์ออกจากไฟล์ .env แล้ว');
+      log('info', 'ลบ Gemini API key ออกจากไฟล์ .env แล้ว');
+    } catch (err) {
+      log('error', 'ลบคีย์ไม่สำเร็จ: ' + err.message);
+    }
+  });
+
+  $('ai-model-refresh').addEventListener('click', async () => {
+    const btn = $('ai-model-refresh');
+    btn.disabled = true;
+    try {
+      const res = await state.aiClient.listModels();
+      const list = $('ai-model-list');
+      list.textContent = '';
+      for (const model of res.models) {
+        const option = document.createElement('option');
+        option.value = model.name;
+        option.textContent = model.displayName;
+        list.appendChild(option);
+      }
+      toast('พบโมเดลที่ใช้ได้ ' + res.models.length + ' รุ่น');
+      log('info', 'โมเดลที่คีย์นี้ใช้ได้: ' + res.models.map((m) => m.name).join(', '));
+    } catch (err) {
+      log('error', 'โหลดรายชื่อโมเดลไม่สำเร็จ: ' + err.message);
+      toast('โหลดรายชื่อโมเดลไม่สำเร็จ');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  refreshAiStatus();
+}
+
 function init() {
   initTheme();
   restoreSettings();
   initDropzone();
+  initAi();
 
   $('start-btn').addEventListener('click', () => startQueue());
   $('cancel-btn').addEventListener('click', cancelAll);
