@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF → Markdown (ทำงานในเครื่อง)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2212%22%20fill%3D%22%232563eb%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2243%22%20font-family%3D%22system-ui%2Csans-serif%22%20font-size%3D%2226%22%20font-weight%3D%22700%22%20fill%3D%22%23fff%22%20text-anchor%3D%22middle%22%3EMD%3C%2Ftext%3E%3C%2Fsvg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">PDF</span>
+    <div>
+      <h1>แปลง PDF เป็น Markdown</h1>
+      <p class="sub">ทำงานในเครื่องคุณทั้งหมด ไม่มีการอัปโหลดไฟล์ออกไปที่ไหน</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <span id="offline-badge" class="badge badge-ok" title="ไฟล์ไลบรารีทั้งหมดถูกเก็บไว้ในโปรเจกต์">ออฟไลน์ 100%</span>
+    <button id="theme-toggle" class="btn btn-icon" title="สลับโหมดสว่าง/มืด" aria-label="สลับธีม">🌙</button>
+  </div>
+</header>
+
+<main>
+  <!-- ---------- โซนรับไฟล์ ---------- -->
+  <section id="dropzone" class="dropzone" tabindex="0" aria-label="ลากไฟล์ PDF มาวางที่นี่">
+    <div class="dz-inner">
+      <div class="dz-icon">⬇</div>
+      <p class="dz-title">ลากไฟล์ PDF มาวางที่นี่</p>
+      <p class="dz-sub">หรือ</p>
+      <button id="pick-files" class="btn btn-primary">เลือกไฟล์ PDF…</button>
+      <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+      <p class="dz-hint">รองรับหลายไฟล์พร้อมกัน และไฟล์ขนาดใหญ่ (~100 MB)</p>
+    </div>
+  </section>
+
+  <!-- ---------- ตั้งค่า ---------- -->
+  <details id="settings-panel" class="panel">
+    <summary><span class="summary-title">⚙️ ตั้งค่าการแปลง</span></summary>
+    <div class="settings-grid">
+      <label class="setting">
+        <input type="checkbox" id="set-removeHeaderFooter" checked>
+        <span><b>ลบ header / footer ที่ซ้ำทุกหน้า</b><small>วิเคราะห์ข้อความที่อยู่ตำแหน่งเดิมซ้ำ ๆ หลายหน้า</small></span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="set-removePageNumbers" checked>
+        <span><b>ลบเลขหน้า</b><small>เช่น “12”, “หน้า 3 / 20”, “Page 4 of 30”</small></span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="set-detectTables" checked>
+        <span><b>เดาตารางจากตำแหน่งคอลัมน์</b><small>แปลงเป็นตาราง Markdown (best-effort)</small></span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="set-mergeParagraphs" checked>
+        <span><b>รวมย่อหน้าที่ถูกตัดบรรทัด</b><small>ต่อบรรทัดที่ถูกตัดกลางประโยคให้เป็นย่อหน้าเดียว</small></span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="set-repairThai" checked>
+        <span><b>ซ่อมสระ/วรรณยุกต์ภาษาไทย</b><small>แก้ “จํานวน” → “จำนวน”, “เเละ” → “และ”</small></span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="set-detectBold">
+        <span><b>ตรวจตัวหนาจากชื่อฟอนต์</b><small>ช่วยจับหัวข้อได้ดีขึ้น แต่ช้าลงเล็กน้อย</small></span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="set-extractImages">
+        <span><b>แตกรูปภาพออกมาเป็นไฟล์แยก</b><small>อ้างอิงในลิงก์ <code>![](images/xxx.png)</code></small></span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="set-pageMarkers">
+        <span><b>ใส่คอมเมนต์เลขหน้า</b><small>แทรก <code>&lt;!-- หน้า N --&gt;</code> คั่นแต่ละหน้า</small></span>
+      </label>
+      <label class="setting setting-select">
+        <span><b>ความไวในการตรวจหัวข้อ</b><small>ยิ่งไวมาก ยิ่งจับข้อความตัวใหญ่/ตัวหนาเป็นหัวข้อมากขึ้น</small></span>
+        <select id="set-headingSensitivity">
+          <option value="low">ต่ำ (เฉพาะตัวใหญ่ชัดเจน)</option>
+          <option value="medium" selected>ปานกลาง (แนะนำ)</option>
+          <option value="high">สูง (จับหัวข้อย่อยเยอะ)</option>
+        </select>
+      </label>
+      <label class="setting setting-select">
+        <span><b>จำนวนไฟล์ที่แปลงพร้อมกัน</b><small>ลดลงถ้าไฟล์ใหญ่มากหรือเครื่องช้า</small></span>
+        <select id="set-concurrency">
+          <option value="1">1 ไฟล์</option>
+          <option value="2" selected>2 ไฟล์</option>
+          <option value="3">3 ไฟล์</option>
+          <option value="4">4 ไฟล์</option>
+        </select>
+      </label>
+
+      <div class="setting setting-ocr">
+        <label class="ocr-head">
+          <input type="checkbox" id="set-ocr">
+          <span><b>เปิด OCR สำรอง (tesseract.js)</b><small>ใช้เมื่อ PDF เป็นภาพสแกน — ช้ากว่าปกติมาก จึงต้องเปิดเอง</small></span>
+        </label>
+        <div class="ocr-options">
+          <label>โหมด
+            <select id="set-ocrMode">
+              <option value="auto" selected>เฉพาะหน้าที่สกัดข้อความไม่ได้</option>
+              <option value="all">ทุกหน้า (ช้ามาก)</option>
+            </select>
+          </label>
+          <label>ภาษา
+            <select id="set-ocrLang">
+              <option value="tha+eng" selected>ไทย + อังกฤษ</option>
+              <option value="tha">ไทย</option>
+              <option value="eng">อังกฤษ</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <!-- ---------- แถบควบคุมคิว ---------- -->
+  <section class="queue-bar">
+    <div class="queue-actions">
+      <button id="start-btn" class="btn btn-primary" disabled>▶ เริ่มแปลง</button>
+      <button id="cancel-btn" class="btn btn-danger" disabled>■ ยกเลิกทั้งหมด</button>
+      <button id="clear-btn" class="btn" disabled>ล้างรายการ</button>
+    </div>
+    <div class="queue-progress">
+      <div class="progress-row">
+        <span id="overall-label" class="progress-label">ยังไม่เริ่ม</span>
+        <span id="overall-pct" class="progress-pct">0%</span>
+      </div>
+      <div class="progress"><div id="overall-bar" class="progress-fill"></div></div>
+    </div>
+  </section>
+
+  <!-- ---------- รายการไฟล์ ---------- -->
+  <section id="file-section" class="panel panel-open hidden">
+    <div class="panel-head">
+      <h2>รายการไฟล์ (<span id="file-count">0</span>)</h2>
+      <div class="export-actions">
+        <button id="export-zip" class="btn" disabled>⬇ ดาวน์โหลดรวม .zip</button>
+        <button id="save-folder" class="btn" disabled title="ต้องใช้เบราว์เซอร์ที่รองรับ File System Access API">📁 บันทึกลงโฟลเดอร์</button>
+      </div>
+    </div>
+    <ul id="file-list" class="file-list"></ul>
+  </section>
+
+  <!-- ---------- สรุปผล ---------- -->
+  <section id="summary-section" class="panel panel-open hidden">
+    <div class="panel-head"><h2>สรุปผลการแปลง</h2></div>
+    <div id="summary-body" class="summary-body"></div>
+  </section>
+
+  <!-- ---------- log ---------- -->
+  <details id="log-panel" class="panel">
+    <summary>
+      <span class="summary-title">🧾 บันทึกการทำงาน (log)</span>
+      <span id="log-count" class="badge">0</span>
+    </summary>
+    <div class="log-toolbar">
+      <label><input type="checkbox" id="log-autoscroll" checked> เลื่อนตามอัตโนมัติ</label>
+      <button id="log-clear" class="btn btn-sm">ล้าง log</button>
+      <button id="log-copy" class="btn btn-sm">คัดลอก</button>
+    </div>
+    <div id="log-body" class="log-body" role="log"></div>
+  </details>
+</main>
+
+<!-- ---------- หน้าต่างพรีวิว / แก้ไข ---------- -->
+<div id="preview-overlay" class="overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+    <div class="modal-head">
+      <h3 id="preview-title">ตัวอย่างผลลัพธ์</h3>
+      <div class="tabs">
+        <button class="tab active" data-tab="edit">แก้ไข Markdown</button>
+        <button class="tab" data-tab="render">ดูตัวอย่าง</button>
+      </div>
+      <button id="preview-close" class="btn btn-icon" aria-label="ปิด">✕</button>
+    </div>
+    <div class="modal-body">
+      <textarea id="preview-editor" class="editor" spellcheck="false"></textarea>
+      <div id="preview-render" class="render hidden"></div>
+    </div>
+    <div class="modal-foot">
+      <span id="preview-meta" class="meta"></span>
+      <div class="spacer"></div>
+      <button id="preview-revert" class="btn btn-sm">คืนค่าเดิม</button>
+      <button id="preview-download" class="btn">⬇ ดาวน์โหลดไฟล์นี้</button>
+      <button id="preview-save" class="btn btn-primary">บันทึกการแก้ไข</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="vendor/jszip/jszip.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

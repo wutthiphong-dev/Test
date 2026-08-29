@@ -1,0 +1,16 @@
+{
+  "name": "pdf-to-markdown-local",
+  "version": "1.0.0",
+  "private": true,
+  "description": "เว็บแอปแปลงไฟล์ PDF เป็น Markdown ที่ทำงานในเครื่องทั้งหมด (ไม่อัปโหลดไฟล์ออกไปไหน)",
+  "scripts": {
+    "start": "node server.js",
+    "start:python": "python3 server.py",
+    "test": "node test/run-tests.mjs",
+    "fixtures": "node test/make-fixtures.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

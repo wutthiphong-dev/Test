@@ -1,0 +1,392 @@
+/**
+ * สร้างไฟล์ PDF ตัวอย่างสำหรับใช้ทดสอบตัวแปลง
+ *
+ *   npm install pdfkit           (ติดตั้งชั่วคราว ไม่ได้เป็น dependency ของแอป)
+ *   node test/make-fixtures.js
+ *
+ * ผลลัพธ์จะถูกเขียนลง test/fixtures/
+ */
+const fs = require('fs');
+const path = require('path');
+const PDFDocument = require('pdfkit');
+
+const OUT = path.join(__dirname, 'fixtures');
+fs.mkdirSync(OUT, { recursive: true });
+
+const THAI_REGULAR = '/usr/share/fonts/opentype/tlwg/Loma.otf';
+const THAI_BOLD = '/usr/share/fonts/opentype/tlwg/Loma-Bold.otf';
+
+function write(doc, file) {
+  return new Promise((resolve) => {
+    const stream = fs.createWriteStream(path.join(OUT, file));
+    doc.pipe(stream);
+    stream.on('finish', resolve);
+    doc.end();
+  });
+}
+
+/* ---------- เอกสารภาษาอังกฤษ: หัวข้อ / ลิสต์ / ตาราง / header-footer ซ้ำ ---------- */
+async function makeEnglish() {
+  const doc = new PDFDocument({ size: 'A4', margin: 56, autoFirstPage: false });
+  const TOTAL = 4;
+  let pageNo = 0;
+
+  const chrome = () => {
+    pageNo += 1;
+    const bottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    doc.save();
+    doc.font('Helvetica').fontSize(9).fillColor('#444444');
+    doc.text('Acme Handbook — Internal Draft', 56, 28, { width: 483, lineBreak: false });
+    doc.text('© 2026 Acme Corporation', 56, 790, { width: 300, lineBreak: false });
+    doc.text(`Page ${pageNo} of ${TOTAL}`, 400, 790, { width: 139, align: 'right', lineBreak: false });
+    doc.restore();
+    doc.page.margins.bottom = bottom;
+    doc.fillColor('#000000');
+    doc.x = 56;
+    doc.y = 64;
+  };
+
+  const h = (text, size) => {
+    doc.moveDown(0.6);
+    doc.font('Helvetica-Bold').fontSize(size).text(text, { width: 483 });
+    doc.moveDown(0.35);
+  };
+  const p = (text) => {
+    doc.font('Helvetica').fontSize(11).text(text, { width: 483, align: 'left', lineGap: 2 });
+    doc.moveDown(0.5);
+  };
+  const bullets = (items) => {
+    doc.font('Helvetica').fontSize(11);
+    items.forEach((t) => {
+      doc.text('•  ' + t, { width: 455, indent: 14, lineGap: 2 });
+    });
+    doc.moveDown(0.5);
+  };
+  const numbered = (items) => {
+    doc.font('Helvetica').fontSize(11);
+    items.forEach((t, i) => {
+      doc.text(`${i + 1}.  ${t}`, { width: 455, indent: 14, lineGap: 2 });
+    });
+    doc.moveDown(0.5);
+  };
+  const table = (rows, cols) => {
+    const y0 = doc.y + 4;
+    rows.forEach((row, r) => {
+      doc.font(r === 0 ? 'Helvetica-Bold' : 'Helvetica').fontSize(10);
+      row.forEach((cell, c) => {
+        doc.text(String(cell), cols[c], y0 + r * 18, { width: 150, lineBreak: false });
+      });
+    });
+    doc.y = y0 + rows.length * 18 + 10;
+    doc.x = 56;
+  };
+
+  doc.on('pageAdded', chrome);
+
+  doc.addPage();
+  h('Chapter 1: Getting Started', 22);
+  p('This handbook explains how the Acme deployment pipeline works. It is written for engineers who have already completed the onboarding checklist and have access to the staging environment.');
+  h('1.1 Installing the toolchain', 16);
+  p('The toolchain ships as a single archive. Download it from the internal mirror, verify the checksum, and extract it into a directory that is on your PATH. The installer does not require administrator privileges on any supported platform.');
+  bullets([
+    'Download the archive for your operating system from the internal mirror.',
+    'Verify the SHA-256 checksum before extracting anything.',
+    'Extract the archive into a directory that already exists on your PATH.',
+  ]);
+  h('1.2 First run', 14);
+  p('Run the command below to confirm that everything is wired up correctly. The first invocation creates a configuration directory in your home folder and prints a short summary of the detected environment.');
+  numbered([
+    'Open a new terminal so that the updated PATH is picked up.',
+    'Run acme doctor and read the diagnostics report carefully.',
+    'Fix anything that the report marks as an error before continuing.',
+  ]);
+
+  doc.addPage();
+  h('Chapter 2: Environments', 22);
+  p('Acme runs three long-lived environments. Each one is provisioned from the same set of modules, but the sizing parameters and the retention windows are deliberately different so that a mistake in one tier cannot cascade into the next.');
+  h('2.1 Comparison table', 16);
+  table(
+    [
+      ['Environment', 'Replicas', 'Retention'],
+      ['Development', '1', '3 days'],
+      ['Staging', '3', '14 days'],
+      ['Production', '12', '400 days'],
+    ],
+    [56, 240, 400]
+  );
+  p('Retention windows are enforced by a nightly job. If a job fails twice in a row the on-call engineer receives a page, because silent data loss is much more expensive than a false alarm.');
+  h('2.2 Access control', 14);
+  p('Access is granted per environment and reviewed every quarter. Nobody keeps standing write access to production; elevated permissions are requested through the internal portal and expire automatically after eight hours.');
+
+  doc.addPage();
+  h('Chapter 3: Troubleshooting', 22);
+  p('Most incidents fall into a small number of categories. Before escalating, work through the checklist in this chapter, because roughly two thirds of reported problems are resolved by the first three steps alone.');
+  bullets([
+    'Check the status page before assuming the problem is local to your machine.',
+    'Re-run the failing command with the verbose flag enabled.',
+    'Collect the diagnostics bundle and attach it to the incident ticket.',
+  ]);
+  h('3.1 Known issues', 16);
+  p('A small number of issues are known and already tracked. They are listed here so that you do not spend time reproducing something that the platform team is already working on.');
+  p('The synchronisation service occasionally reports a spurious conflict when two clients write to the same key within the same millisecond. The conflict is harmless and the next successful write clears it.');
+
+  doc.addPage();
+  h('Appendix A: Glossary', 22);
+  p('The terms below appear throughout the handbook and are used with a specific meaning that may differ from their meaning elsewhere in the industry.');
+  bullets([
+    'Artifact: an immutable build output that is addressed by its content hash.',
+    'Promotion: copying an artifact from one environment to the next without rebuilding it.',
+    'Rollback: pointing an environment back at the previously promoted artifact.',
+  ]);
+  p('Anything that is not defined here follows the definitions in the platform glossary, which is maintained separately and updated more frequently than this handbook.');
+
+  await write(doc, 'sample-en.pdf');
+}
+
+/* ---------- เอกสารภาษาไทย: สร้างด้วย pdf-lib เพื่อให้ ToUnicode ถูกต้อง ---------- */
+/*
+ * หมายเหตุ: pdfkit สร้าง ToUnicode ของฟอนต์ไทยได้ไม่ครบ (สระ/วรรณยุกต์บางตัวหาย)
+ * จึงใช้ pdf-lib + แก้ตาราง ToUnicode จากชื่อ glyph (uniXXXX.alt -> U+XXXX) แทน
+ * เพื่อให้ไฟล์ตัวอย่างสะท้อนไฟล์ไทยที่ถูกต้องจริง ๆ
+ */
+const THAI_FONT_CANDIDATES = [
+  '/usr/share/fonts/truetype/sarabun/Sarabun_400Regular.ttf',
+  '/usr/share/fonts/truetype/thai/Sarabun-Regular.ttf',
+  '/usr/share/fonts/truetype/tlwg/Garuda.ttf',
+];
+const THAI_FONT_BOLD_CANDIDATES = [
+  '/usr/share/fonts/truetype/sarabun/Sarabun_700Bold.ttf',
+  '/usr/share/fonts/truetype/thai/Sarabun-Bold.ttf',
+  '/usr/share/fonts/truetype/tlwg/Garuda-Bold.ttf',
+];
+
+function firstExisting(list) {
+  return list.find((f) => fs.existsSync(f));
+}
+
+/**
+ * แก้ตาราง ToUnicode: รวม glyph ทุกตัวที่ใช้จริงในเอกสาร (รวม glyph รูปแปรที่ได้จาก GSUB)
+ * แล้วตั้ง codePoints จากชื่อ glyph (uni0E48.narrow -> U+0E48) เพื่อให้สกัดข้อความออกมาถูกต้อง
+ */
+function fixToUnicode(embeddedFont, texts) {
+  const emb = embeddedFont.embedder;
+  if (!emb || !emb.glyphCache) return;
+  const byId = new Map();
+  for (const g of emb.glyphCache.access()) byId.set(g.id, g);
+  for (const t of texts) {
+    for (const g of emb.font.layout(t, emb.fontFeatures).glyphs) {
+      if (!byId.has(g.id)) byId.set(g.id, g);
+    }
+  }
+  for (const g of byId.values()) {
+    const m = /^uni([0-9A-Fa-f]{4})/.exec(g.name || '');
+    if (m) g.codePoints = [parseInt(m[1], 16)];
+  }
+  emb.glyphCache.value = [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
+async function makeThai() {
+  const regularPath = firstExisting(THAI_FONT_CANDIDATES);
+  const boldPath = firstExisting(THAI_FONT_BOLD_CANDIDATES) || regularPath;
+  if (!regularPath) {
+    console.warn('ข้ามไฟล์ตัวอย่างภาษาไทย: ไม่พบฟอนต์ไทยในเครื่อง');
+    return;
+  }
+  const { PDFDocument } = require('pdf-lib');
+  const fontkit = require('@pdf-lib/fontkit');
+
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const regular = await doc.embedFont(fs.readFileSync(regularPath), { subset: false });
+  const bold = await doc.embedFont(fs.readFileSync(boldPath), { subset: false });
+  const drawn = [];
+  const drawText = (target, text, opts) => {
+    drawn.push(text);
+    target.drawText(text, opts);
+  };
+
+  const W = 595.28;
+  const H = 841.89;
+  const LEFT = 56;
+  const RIGHT = 56;
+  const MAX = W - LEFT - RIGHT;
+  const TOTAL_PAGES = 3;
+
+  let page = null;
+  let y = 0;
+  let pageNo = 0;
+
+  const newPage = () => {
+    page = doc.addPage([W, H]);
+    pageNo += 1;
+    // header / footer ซ้ำทุกหน้า
+    drawText(page, 'คู่มือการใช้งานระบบคลังสินค้า — ฉบับร่างภายใน', {
+      x: LEFT, y: H - 34, size: 9, font: regular,
+    });
+    drawText(page, 'หน้า ' + pageNo + ' / ' + TOTAL_PAGES, { x: W / 2 - 24, y: 30, size: 9, font: regular });
+    drawText(page, 'สงวนลิขสิทธิ์ บริษัท ตัวอย่าง จำกัด', { x: LEFT, y: 30, size: 9, font: regular });
+    y = H - 72;
+  };
+
+  /** ตัดบรรทัด: ภาษาไทยตัดกลางคำได้ (เหมือนที่โปรแกรมจัดหน้าจริงทำ) */
+  const wrap = (text, font, size) => {
+    const lines = [];
+    let line = '';
+    for (const ch of text) {
+      const test = line + ch;
+      if (font.widthOfTextAtSize(test, size) > MAX && line) {
+        lines.push(line);
+        line = ch === ' ' ? '' : ch;
+      } else {
+        line = test;
+      }
+    }
+    if (line.trim()) lines.push(line);
+    return lines;
+  };
+
+  const draw = (text, { size = 12, font = regular, gapBefore = 0, gapAfter = 6, indent = 0 } = {}) => {
+    y -= gapBefore;
+    for (const line of wrap(text, font, size)) {
+      if (y < 70) newPage();
+      drawText(page, line, { x: LEFT + indent, y, size, font });
+      y -= size * 1.55;
+    }
+    y -= gapAfter;
+  };
+
+  const h = (text, size) => draw(text, { size, font: bold, gapBefore: 10, gapAfter: 8 });
+  const p = (text) => draw(text, { size: 12, gapAfter: 8 });
+  const bullets = (items) => {
+    for (const it of items) draw('•  ' + it, { size: 12, gapAfter: 2, indent: 14 });
+    y -= 6;
+  };
+  const numbered = (items) => {
+    items.forEach((it, i) => draw(`${i + 1}.  ${it}`, { size: 12, gapAfter: 2, indent: 14 }));
+    y -= 6;
+  };
+  const table = (rows, xs) => {
+    y -= 4;
+    for (const row of rows) {
+      row.forEach((cell, i) => drawText(page, cell, { x: LEFT + xs[i], y, size: 11, font: regular }));
+      y -= 20;
+    }
+    y -= 8;
+  };
+
+  newPage();
+  h('บทที่ 1 ภาพรวมระบบ', 22);
+  p('ระบบคลังสินค้าถูกออกแบบมาเพื่อให้พนักงานหน้าคลังสามารถตรวจสอบจำนวนสินค้าคงเหลือได้ทันที โดยไม่ต้องรอให้ฝ่ายบัญชีปิดรอบก่อน ข้อมูลทั้งหมดจะถูกบันทึกไว้ในเครื่องของท่านเอง ไม่มีการส่งข้อมูลออกไปยังเซิร์ฟเวอร์ภายนอกแต่อย่างใด');
+  h('1.1 ส่วนประกอบหลัก', 16);
+  bullets([
+    'หน้าจอรับสินค้า ใช้สำหรับบันทึกของที่เข้าคลังในแต่ละวัน',
+    'หน้าตัดสินค้า ใช้สำหรับจ่ายของออกจากคลังไปยังหน้าร้าน',
+    'รายงานคงเหลือ สรุปยอดคงเหลือรายวันและรายเดือน',
+  ]);
+  h('1.1.1 สิทธิ์การใช้งาน', 13.5);
+  p('ผู้ใช้แต่ละคนจะได้รับสิทธิ์ตามหน้าที่ของตนเอง หัวหน้าคลังสามารถแก้ไขข้อมูลย้อนหลังได้ ส่วนพนักงานทั่วไปทำได้เพียงบันทึกรายการใหม่เท่านั้น หากต้องการสิทธิ์เพิ่มเติมให้ติดต่อผู้ดูแลระบบ');
+
+  newPage();
+  h('บทที่ 2 การตรวจนับสต็อก', 22);
+  p('การตรวจนับสต็อกควรทำอย่างน้อยเดือนละหนึ่งครั้ง และควรบันทึกผลต่างทุกครั้งเพื่อให้สามารถย้อนกลับไปดูประวัติได้ภายหลัง หากพบผลต่างเกินร้อยละสามให้แจ้งหัวหน้าคลังทันที');
+  h('2.1 ขั้นตอนการนับ', 16);
+  numbered([
+    'พิมพ์รายการสินค้าทั้งหมดในชั้นวางออกมาก่อน',
+    'นับทีละชั้นแล้วบันทึกจำนวนลงในแบบฟอร์ม',
+    'นำตัวเลขที่ได้มาเปรียบเทียบกับยอดในระบบ',
+  ]);
+  h('2.2 ตารางรอบการนับ', 16);
+  table(
+    [
+      ['ประเภทสินค้า', 'รอบการนับ', 'ผู้รับผิดชอบ'],
+      ['ของสด', 'ทุกวัน', 'พนักงานคลัง'],
+      ['ของแห้ง', 'ทุกสัปดาห์', 'หัวหน้าคลัง'],
+      ['อุปกรณ์สำนักงาน', 'ทุกเดือน', 'ฝ่ายจัดซื้อ'],
+    ],
+    [0, 190, 330]
+  );
+
+  newPage();
+  h('ภาคผนวก ก คำศัพท์', 22);
+  p('คำศัพท์ที่ใช้ในคู่มือชุดนี้อ้างอิงตามมาตรฐานกลางของบริษัท หากมีข้อสงสัยให้ติดต่อทีมงานคลังสินค้าโดยตรง ทีมงานจะปรับปรุงเอกสารฉบับนี้ทุกไตรมาส');
+  bullets([
+    'สต็อก หมายถึง จำนวนสินค้าคงเหลือที่นับได้จริงในคลัง',
+    'ผลต่าง หมายถึง ส่วนต่างระหว่างยอดในระบบกับยอดที่นับได้',
+  ]);
+
+  fixToUnicode(regular, drawn);
+  fixToUnicode(bold, drawn);
+  fs.writeFileSync(path.join(OUT, 'sample-th.pdf'), await doc.save());
+}
+
+/* ---------- เอกสารที่เป็นภาพสแกน (ไม่มี text layer) ---------- */
+/* ใช้ภาพหน้าเอกสารที่เตรียมไว้ (test/fixtures/scanned-page.png) ฝังลงเป็นหน้า PDF
+   เพื่อให้ทดสอบทั้งการเตือน "อาจเป็นไฟล์สแกน", โหมด OCR และการแตกรูปภาพได้ */
+async function makeScanned() {
+  const { PDFDocument } = require('pdf-lib');
+  const imgPath = path.join(OUT, 'scanned-page.png');
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595.28, 841.89]);
+  if (fs.existsSync(imgPath)) {
+    const png = await doc.embedPng(fs.readFileSync(imgPath));
+    page.drawImage(png, { x: 0, y: 0, width: 595.28, height: 841.89 });
+  } else {
+    console.warn('ไม่พบ scanned-page.png — สร้างหน้าสแกนแบบกราฟิกแทน');
+    for (let i = 0; i < 18; i++) {
+      page.drawRectangle({ x: 70, y: 750 - i * 26, width: 200 + ((i * 97) % 260), height: 9 });
+    }
+  }
+  fs.writeFileSync(path.join(OUT, 'sample-scanned.pdf'), await doc.save());
+}
+
+/* ---------- เอกสารขนาดใหญ่ (200 หน้า) สำหรับทดสอบคิว/ยกเลิก/หน่วยความจำ ---------- */
+/* ไฟล์นี้ไม่ได้ commit ไว้ (ดู .gitignore) — สร้างใหม่ได้ด้วย npm run fixtures */
+async function makeLarge() {
+  const doc = new PDFDocument({ size: 'A4', margin: 56, autoFirstPage: false });
+  const PAGES = 200;
+  let pageNo = 0;
+  doc.on('pageAdded', () => {
+    pageNo += 1;
+    const bottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    doc.font('Helvetica').fontSize(9).fillColor('#555555');
+    doc.text('Large Sample Document — Performance Test', 56, 28, { width: 483, lineBreak: false });
+    doc.text('Page ' + pageNo + ' of ' + PAGES, 56, 790, { width: 483, align: 'right', lineBreak: false });
+    doc.fillColor('#000000');
+    doc.page.margins.bottom = bottom;
+    doc.x = 56;
+    doc.y = 64;
+  });
+  for (let i = 1; i <= PAGES; i++) {
+    doc.addPage();
+    doc.font('Helvetica-Bold').fontSize(18).text('Section ' + i, { width: 483 });
+    doc.moveDown(0.4);
+    doc.font('Helvetica').fontSize(11);
+    for (let k = 0; k < 6; k++) {
+      doc.text(
+        'Paragraph ' + (k + 1) + ' of section ' + i + '. This filler text exists so that the document has a ' +
+        'realistic amount of content on every page, which makes the queue, the progress bars and the ' +
+        'cancel button behave the way they would with a real book-sized PDF file.',
+        { width: 483, lineGap: 2 }
+      );
+      doc.moveDown(0.4);
+    }
+  }
+  await write(doc, 'sample-large.pdf');
+}
+
+/* ---------- ไฟล์เสีย (ตัดกลางไฟล์) สำหรับทดสอบว่าคิวไม่หยุดทั้งหมด ---------- */
+function makeBroken() {
+  const src = fs.readFileSync(path.join(OUT, 'sample-en.pdf'));
+  fs.writeFileSync(path.join(OUT, 'sample-broken.pdf'), src.subarray(0, 1800));
+}
+
+(async () => {
+  await makeEnglish();
+  await makeThai();
+  await makeScanned();
+  makeBroken();
+  if (process.argv.includes('--large')) await makeLarge();
+  console.log('เขียนไฟล์ตัวอย่างไว้ที่', OUT);
+})();
