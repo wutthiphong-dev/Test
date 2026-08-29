@@ -56,6 +56,10 @@
         <span><b>รวมย่อหน้าที่ถูกตัดบรรทัด</b><small>ต่อบรรทัดที่ถูกตัดกลางประโยคให้เป็นย่อหน้าเดียว</small></span>
       </label>
       <label class="setting">
+        <input type="checkbox" id="set-cleanThaiSpacing" checked>
+        <span><b>ทำความสะอาดช่องว่างภาษาไทยอัตโนมัติ</b><small>แก้ “ท าไม” → “ทำไม”, “แ ต ก ต่ า ง” → “แตกต่าง” ด้วยกฎ ไม่ต้องใช้ AI</small></span>
+      </label>
+      <label class="setting">
         <input type="checkbox" id="set-repairThai" checked>
         <span><b>ซ่อมสระ/วรรณยุกต์ภาษาไทย</b><small>แก้ “จํานวน” → “จำนวน”, “เเละ” → “และ”</small></span>
       </label>
@@ -66,6 +70,10 @@
       <label class="setting">
         <input type="checkbox" id="set-extractImages">
         <span><b>แตกรูปภาพออกมาเป็นไฟล์แยก</b><small>อ้างอิงในลิงก์ <code>![](images/xxx.png)</code></small></span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="set-verboseLog">
+        <span><b>เขียน log ละเอียดทุกหน้า</b><small>บันทึกเวลาที่ใช้ของทุกหน้า ช่วยหาสาเหตุเวลาแปลงช้าหรือค้าง</small></span>
       </label>
       <label class="setting">
         <input type="checkbox" id="set-pageMarkers">
@@ -261,6 +269,7 @@
     <div class="modal-foot">
       <span id="preview-meta" class="meta"></span>
       <div class="spacer"></div>
+      <button id="preview-clean" class="btn btn-sm" title="ลบช่องว่างที่แทรกผิดที่และยุบตัวอักษรที่ถูกเว้นวรรคทีละตัว โดยไม่ใช้ AI">🧹 ทำความสะอาดข้อความ</button>
       <button id="preview-revert" class="btn btn-sm">คืนค่าเดิม</button>
       <button id="preview-download" class="btn">⬇ ดาวน์โหลดไฟล์นี้</button>
       <button id="preview-save" class="btn btn-primary">บันทึกการแก้ไข</button>

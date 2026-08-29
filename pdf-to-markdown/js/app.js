@@ -7,6 +7,7 @@ import { createImageExtractor } from './images.js';
 import { OcrEngine } from './ocr.js';
 import { renderMarkdown } from './ui/markdown-view.js';
 import { AiClient } from './ai-client.js';
+import { runConversion, CancelledError, cleanTextInWorker, scanTextInWorker } from './worker-client.js';
 import { createAiPanel, countIssues } from './ui/ai-panel.js';
 import {
   buildZip,
@@ -70,7 +71,7 @@ function toast(message, ms = 2600) {
    ================================================================ */
 const SETTING_IDS = [
   'removeHeaderFooter', 'removePageNumbers', 'detectTables', 'mergeParagraphs',
-  'repairThai', 'detectBold', 'extractImages', 'pageMarkers',
+  'repairThai', 'cleanThaiSpacing', 'detectBold', 'extractImages', 'pageMarkers', 'verboseLog',
   'headingSensitivity', 'concurrency', 'ocr', 'ocrMode', 'ocrLang',
 ];
 
@@ -178,7 +179,7 @@ function addFiles(fileList) {
       stats: null,
       issueCount: 0,
       error: null,
-      controller: null,
+      cancel: null,
       imageUrls: new Map(),
     };
     job.outName = job.baseName + '.md';
@@ -383,48 +384,60 @@ function describeError(err) {
   return (err && err.message) || 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ';
 }
 
-async function runJob(job, settings) {
-  job.status = 'running';
-  job.error = null;
-  job.progress = 0;
-  job.pageInfo = '';
-  updateJobView(job);
-  updateOverall();
-  log('info', '▶ เริ่มแปลง: ' + job.file.name + ' (' + formatSize(job.file.size) + ')');
+/** แปลงด้วย Web Worker — เส้นทางปกติ งานหนักทั้งหมดอยู่นอก main thread */
+function convertInWorker(job, settings, onProgress, onLog) {
+  const run = runConversion(
+    job.file,
+    {
+      removeHeaderFooter: settings.removeHeaderFooter,
+      removePageNumbers: settings.removePageNumbers,
+      detectTables: settings.detectTables,
+      mergeParagraphs: settings.mergeParagraphs,
+      repairThai: settings.repairThai,
+      cleanThaiSpacing: settings.cleanThaiSpacing,
+      detectBold: settings.detectBold,
+      extractImages: settings.extractImages,
+      pageMarkers: settings.pageMarkers,
+      headingSensitivity: settings.headingSensitivity,
+      verboseLog: settings.verboseLog,
+      baseName: job.baseName,
+    },
+    {
+      onLog: (level, message) => onLog(level, message),
+      onProgress,
+      onOpened: (numPages) => onLog('info', 'เปิดไฟล์สำเร็จ ' + numPages + ' หน้า (ประมวลผลใน Web Worker)'),
+    }
+  );
+  job.cancel = (reason) => run.cancel(reason);
+  return run.promise;
+}
 
+/** แปลงบน main thread — ใช้เฉพาะตอนเปิด OCR เพราะ tesseract.js ต้องใช้ canvas ของหน้าเว็บ */
+async function convertOnMainThread(job, settings, onProgress, onLog) {
   const controller = new AbortController();
-  job.controller = controller;
-  const started = performance.now();
+  job.cancel = () => controller.abort();
   let loadingTask = null;
   let pdfDoc = null;
-
   try {
     const buffer = await job.file.arrayBuffer();
     if (controller.signal.aborted) throw abortError();
 
     loadingTask = openPdf(new Uint8Array(buffer));
-    const onAbort = () => {
+    controller.signal.addEventListener('abort', () => {
       try {
         loadingTask.destroy();
       } catch {
         /* ไม่เป็นไร */
       }
-    };
-    controller.signal.addEventListener('abort', onAbort, { once: true });
+    }, { once: true });
 
     pdfDoc = await loadingTask.promise;
-    log('info', job.file.name + ': เปิดไฟล์สำเร็จ ' + pdfDoc.numPages + ' หน้า');
+    onLog('info', 'เปิดไฟล์สำเร็จ ' + pdfDoc.numPages + ' หน้า (โหมด OCR ทำงานบนหน้าเว็บ)');
 
     const hooks = {};
-    if (settings.extractImages) {
-      hooks.getImages = createImageExtractor({ baseName: job.baseName });
-    }
-    if (settings.ocr) {
-      if (!state.ocr) {
-        state.ocr = new OcrEngine({ lang: settings.ocrLang, onLog: (lv, m) => log(lv, m) });
-      }
-      hooks.ocrPage = (page) => state.ocr.recognizePage(page);
-    }
+    if (settings.extractImages) hooks.getImages = createImageExtractor({ baseName: job.baseName });
+    if (!state.ocr) state.ocr = new OcrEngine({ lang: settings.ocrLang, onLog: (lv, m) => log(lv, m) });
+    hooks.ocrPage = (page) => state.ocr.recognizePage(page);
 
     const result = await convertPdf({
       pdfDoc,
@@ -435,49 +448,95 @@ async function runJob(job, settings) {
         detectTables: settings.detectTables,
         mergeParagraphs: settings.mergeParagraphs,
         repairThai: settings.repairThai,
+        cleanThaiSpacing: settings.cleanThaiSpacing,
         detectBold: settings.detectBold,
         extractImages: settings.extractImages,
         pageMarkers: settings.pageMarkers,
         headingSensitivity: settings.headingSensitivity,
-        ocr: settings.ocr,
+        verboseLog: settings.verboseLog,
+        ocr: true,
         ocrMode: settings.ocrMode,
       },
       hooks,
       signal: controller.signal,
-      onLog: (level, message) => log(level, job.file.name + ': ' + message),
-      onProgress: ({ page, total, phase }) => {
-        job.progress = total ? Math.min(0.99, page / total) : 0;
-        job.pageInfo =
-          phase === 'ocr' ? 'OCR หน้า ' + page + ' / ' + total
-            : phase === 'analyze' ? 'กำลังสร้าง Markdown'
-              : 'หน้า ' + page + ' / ' + total;
-        updateJobView(job);
-        updateOverall();
-      },
+      onLog,
+      onProgress,
     });
+    return { ...result, issueCount: countIssues(result.markdown) };
+  } finally {
+    try {
+      if (pdfDoc) await pdfDoc.destroy();
+      else if (loadingTask) await loadingTask.destroy();
+    } catch {
+      /* ไม่เป็นไร */
+    }
+  }
+}
+
+async function runJob(job, settings) {
+  job.status = 'running';
+  job.error = null;
+  job.progress = 0;
+  job.pageInfo = '';
+  updateJobView(job);
+  updateOverall();
+  log('info', '▶ เริ่มแปลง: ' + job.file.name + ' (' + formatSize(job.file.size) + ')');
+
+  const started = performance.now();
+  const onLog = (level, message) => log(level, job.file.name + ': ' + message);
+
+  // วาดความคืบหน้าไม่เกิน ~8 ครั้งต่อวินาที ไม่งั้นการ re-render เองจะกินเวลาตอนไฟล์หลายพันหน้า
+  let lastPaint = 0;
+  const onProgress = ({ page, total, phase }) => {
+    job.progress = total ? Math.min(0.99, page / total) : 0;
+    job.pageInfo =
+      phase === 'ocr' ? 'OCR หน้า ' + page + ' / ' + total
+        : phase === 'analyze' ? 'กำลังวิเคราะห์ header/footer'
+          : phase === 'markdown' ? 'กำลังสร้าง Markdown'
+            : phase === 'cleanup' ? 'กำลังทำความสะอาดข้อความ'
+              : phase === 'scan' ? 'กำลังตรวจหาจุดที่น่าสงสัย'
+                : 'หน้า ' + page + ' / ' + total;
+    const nowMs = performance.now();
+    if (nowMs - lastPaint < 120 && phase === 'extract') return;
+    lastPaint = nowMs;
+    updateJobView(job);
+    updateOverall();
+  };
+
+  try {
+    const result = settings.ocr
+      ? await convertOnMainThread(job, settings, onProgress, onLog)
+      : await convertInWorker(job, settings, onProgress, onLog);
 
     job.markdown = result.markdown;
     job.originalMarkdown = result.markdown;
     job.warnings = result.warnings;
     job.stats = result.stats;
-    job.images = result.images;
-    job.issueCount = countIssues(result.markdown);
-    if (job.issueCount) {
-      log('warn', job.file.name + ': พบข้อความที่อาจเพี้ยนจาก font encoding ' + job.issueCount + ' จุด — เปิดหน้าพรีวิวแล้วใช้แท็บ “ตรวจ & แก้ด้วย AI” ได้');
-    }
+    job.images = result.images || [];
+    job.issueCount = result.issueCount || 0;
     job.status = 'done';
     job.progress = 1;
     job.pageInfo = result.stats.pages + ' หน้า';
     const secs = ((performance.now() - started) / 1000).toFixed(1);
     log('ok', '✔ ' + job.file.name + ' เสร็จใน ' + secs + ' วินาที (' + result.stats.chars.toLocaleString('th-TH') + ' ตัวอักษร)');
-    if (result.stats.headerFooterPatterns.length) {
+    if (result.stats.skippedPages) {
+      log('warn', job.file.name + ': ข้ามไป ' + result.stats.skippedPages + ' หน้าที่อ่านไม่ได้หรือใช้เวลานานเกินไป');
+    }
+    if (result.stats.cleanup && result.stats.cleanup.total) {
+      const c = result.stats.cleanup;
+      log('ok', job.file.name + ': ทำความสะอาดข้อความไทย ' + c.total + ' จุด (ยุบตัวอักษรที่เว้นวรรค ' + c.collapsedRuns + ' ช่วง)');
+    }
+    if (result.stats.headerFooterPatterns && result.stats.headerFooterPatterns.length) {
       log('info', job.file.name + ': ตัดข้อความซ้ำทุกหน้า — ' + result.stats.headerFooterPatterns.map((p) => '“' + p + '”').join(', '));
     }
+    if (job.issueCount) {
+      log('warn', job.file.name + ': ยังเหลือข้อความที่อาจเพี้ยน ' + job.issueCount + ' จุด — ใช้แท็บ “ตรวจ & แก้ด้วย AI” ช่วยได้');
+    }
     for (const w of result.warnings.filter((x) => x.type !== 'low-text')) {
-      log('warn', job.file.name + ': ' + w.message);
+      log(w.type === 'page-timeout' ? 'error' : 'warn', job.file.name + ': ' + w.message);
     }
   } catch (err) {
-    if (isCancelled(err) || controller.signal.aborted) {
+    if (isCancelled(err) || err instanceof CancelledError || err.name === 'CancelledError') {
       job.status = 'cancelled';
       job.error = 'ยกเลิกการแปลงไฟล์นี้';
       log('warn', '■ ยกเลิก: ' + job.file.name);
@@ -487,13 +546,7 @@ async function runJob(job, settings) {
       log('error', '✖ ' + job.file.name + ': ' + job.error);
     }
   } finally {
-    job.controller = null;
-    try {
-      if (pdfDoc) await pdfDoc.destroy();
-      else if (loadingTask) await loadingTask.destroy();
-    } catch {
-      /* ไม่เป็นไร */
-    }
+    job.cancel = null;
     updateJobView(job);
     updateOverall();
     updateControls();
@@ -557,9 +610,10 @@ async function startQueue() {
 }
 
 function cancelJob(job) {
-  if (job.controller) {
-    job.controller.abort();
-    log('warn', 'กำลังยกเลิก: ' + job.file.name);
+  if (typeof job.cancel === 'function') {
+    // worker: terminate ทันที / main thread: abort signal
+    job.cancel('ยกเลิกโดยผู้ใช้');
+    log('warn', 'สั่งหยุดแล้ว: ' + job.file.name);
   }
 }
 
@@ -824,6 +878,9 @@ function initAi() {
     client: state.aiClient,
     onLog: (level, msg) => log(level, msg),
     toast,
+    // สแกนและทำความสะอาดข้อความรันใน Web Worker เสมอ หน้าเว็บจึงไม่ค้างแม้เอกสารจะใหญ่มาก
+    scanText: (text, options) => scanTextInWorker(text, options),
+    cleanText: (text) => cleanTextInWorker(text),
     getText: () => $('preview-editor').value,
     setText: (text) => {
       $('preview-editor').value = text;
@@ -992,6 +1049,50 @@ function init() {
     updatePreviewMeta();
     if (!$('preview-render').classList.contains('hidden')) switchTab('render');
   });
+  $('preview-clean').addEventListener('click', async () => {
+    const job = state.previewJob;
+    const btn = $('preview-clean');
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'กำลังทำความสะอาด…';
+    try {
+      const before = $('preview-editor').value;
+      const result = await cleanTextInWorker(before);
+      if (!result.changed) {
+        toast('ไม่พบช่องว่างที่ต้องแก้ในข้อความนี้');
+        log('info', 'ทำความสะอาดข้อความ: ไม่พบจุดที่ต้องแก้');
+      } else {
+        $('preview-editor').value = result.text;
+        if (job) {
+          job.markdown = result.text;
+          job.edited = job.markdown !== job.originalMarkdown;
+          updateJobView(job);
+        }
+        const c = result.stats;
+        const summary =
+          'ยุบตัวอักษรที่ถูกเว้นวรรค ' + c.collapsedRuns + ' ช่วง, ' +
+          'ลบช่องว่างกลางคำ ' + (c.markSpace + c.trailingVowel + c.leadingVowel) + ' จุด, ' +
+          'รวมสระอำ ' + c.saraAm + ' จุด';
+        toast('ทำความสะอาดข้อความแล้ว (' + c.total + ' จุด)');
+        log('ok', 'ทำความสะอาดข้อความของ ' + (job ? job.file.name : 'ไฟล์นี้') + ': ' + summary +
+          ' — ใช้เวลา ' + result.elapsedMs + ' ms');
+        updatePreviewMeta();
+      }
+      // สแกนใหม่เสมอ เพื่ออัปเดตจำนวนจุดที่ยังต้องพึ่ง AI
+      if (state.aiPanel) await state.aiPanel.refresh();
+      if (job) {
+        job.issueCount = state.aiPanel ? state.aiPanel.issueCount() : job.issueCount;
+        updateJobView(job);
+      }
+    } catch (err) {
+      log('error', 'ทำความสะอาดข้อความไม่สำเร็จ: ' + err.message);
+      toast('ทำความสะอาดข้อความไม่สำเร็จ');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  });
+
   $('preview-download').addEventListener('click', () => {
     const job = state.previewJob;
     if (!job) return;

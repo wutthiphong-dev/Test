@@ -5,4 +5,5 @@ node_modules/
 .env.local
 # ไฟล์ตัวอย่างขนาดใหญ่ สร้างใหม่ได้ด้วย: node test/make-fixtures.js --large
 test/fixtures/sample-large.pdf
+test/fixtures/sample-huge.pdf
 .DS_Store

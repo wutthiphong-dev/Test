@@ -34,10 +34,27 @@ const check = (name, ok, extra = '') => {
 
 await page.goto(BASE, { waitUntil: 'networkidle' });
 
-/* ---------- OCR + แตกรูปภาพ กับไฟล์สแกน ---------- */
-console.log('ทดสอบ OCR + แตกรูปภาพ (ใช้เวลาสักครู่)');
+/* ---------- แตกรูปภาพผ่าน Web Worker (ไม่เปิด OCR) ---------- */
+console.log('ทดสอบการแตกรูปภาพใน Web Worker (OffscreenCanvas)');
 await page.evaluate(() => { document.getElementById('settings-panel').open = true; });
 await page.check('#set-extractImages');
+await page.setInputFiles('#file-input', [path.join(here, 'fixtures', 'sample-scanned.pdf')]);
+await page.click('#start-btn');
+await page.waitForFunction(
+  () => document.getElementById('overall-label').textContent.includes('เสร็จสิ้น'),
+  null,
+  { timeout: 120000 }
+);
+check('แตกรูปภาพได้แม้จะประมวลผลใน worker', (await page.textContent('.file-item')).includes('รูปภาพ 1 ไฟล์'),
+  (await page.textContent('.file-item')).replace(/\s+/g, ' ').slice(0, 90));
+await page.locator('.file-item').first().getByText('ดู / แก้ไข').click();
+await page.waitForSelector('#preview-overlay:not(.hidden)');
+check('มีลิงก์รูปภาพในผลลัพธ์', /!\[[^\]]*\]\(images\/[^)]+\.png\)/.test(await page.inputValue('#preview-editor')));
+await page.click('#preview-close');
+await page.click('#clear-btn');
+
+/* ---------- OCR + แตกรูปภาพ กับไฟล์สแกน ---------- */
+console.log('ทดสอบ OCR + แตกรูปภาพ (ใช้เวลาสักครู่)');
 await page.check('#set-ocr');
 await page.selectOption('#set-ocrMode', 'auto');
 await page.selectOption('#set-ocrLang', 'tha+eng');

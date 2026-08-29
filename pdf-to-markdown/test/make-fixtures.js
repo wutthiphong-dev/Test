@@ -385,18 +385,112 @@ async function makeLarge() {
   await write(doc, 'sample-large.pdf');
 }
 
+/* ---------- เอกสารไทยที่ "ช่องว่างเพี้ยน" (ตัวสกัดข้อความเดาระยะห่างผิด) ---------- */
+/* จำลองอาการจริงจากผู้ใช้: "ท าไม" และ "แ ต ก ต่ า ง กั น ..." */
+async function makeThaiSpaced() {
+  const regularPath = firstExisting(THAI_FONT_CANDIDATES);
+  if (!regularPath) {
+    console.warn('ข้ามไฟล์ตัวอย่างช่องว่างเพี้ยน: ไม่พบฟอนต์ไทยในเครื่อง');
+    return;
+  }
+  const { PDFDocument } = require('pdf-lib');
+  const fontkit = require('@pdf-lib/fontkit');
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const font = await doc.embedFont(fs.readFileSync(regularPath), { subset: false });
+  const drawn = [];
+  const page = doc.addPage([595.28, 841.89]);
+
+  const lines = [
+    'บทที่ 1 ปัญหาช่องว่างจากการสกัดข้อความ',
+    'ท าไมเอกสารบางไฟล์จึงมีช่องว่างแทรกกลางคำ',
+    'สาเหตุมาจากการเดาระยะห่างของตัวอักษรผิดพลาด',
+    'ตัวอย่างเช่นข้อความชุดนี้ที่ถูกเว้นวรรคทีละตัว',
+    'แ ต ก ต่ า ง กั น ไ ป ม า ส ร้ า ง ค่ า ย ก ล',
+    'ท่ านจะเห็นว่าบางคำมีช่องว่างคั่นระหว่างพยัญชนะกับสระ',
+    'ย่อหน้านี้ถูกต้องอยู่แล้ว ไม่ควรถูกแก้ไขโดยไม่จำเป็น',
+    'ของใช้ต่าง ๆ ในคลังสินค้า มีทั้งของสดและของแห้ง',
+  ];
+  let y = 770;
+  for (const line of lines) {
+    drawn.push(line);
+    page.drawText(line, { x: 56, y, size: 14, font });
+    y -= 34;
+  }
+  fixToUnicode(font, drawn);
+  fs.writeFileSync(path.join(OUT, 'sample-th-spaced.pdf'), await doc.save());
+}
+
 /* ---------- ไฟล์เสีย (ตัดกลางไฟล์) สำหรับทดสอบว่าคิวไม่หยุดทั้งหมด ---------- */
 function makeBroken() {
   const src = fs.readFileSync(path.join(OUT, 'sample-en.pdf'));
   fs.writeFileSync(path.join(OUT, 'sample-broken.pdf'), src.subarray(0, 1800));
 }
 
+/* ---------- เอกสารหนักมาก (~4,000 หน้า) สำหรับทดสอบว่าแอปไม่ค้าง ---------- */
+/* ไฟล์นี้ไม่ได้ commit ไว้ — สร้างด้วย: node test/make-fixtures.js --huge */
+async function makeHuge() {
+  const PAGES = parseInt(process.env.HUGE_PAGES || '4000', 10);
+  const doc = new PDFDocument({ size: 'A4', margin: 56, autoFirstPage: false });
+  let pageNo = 0;
+  doc.on('pageAdded', () => {
+    pageNo += 1;
+    const bottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    doc.font('Helvetica').fontSize(9).fillColor('#555555');
+    doc.text('Very Large Sample Book', 56, 28, { width: 483, lineBreak: false });
+    doc.text('Page ' + pageNo + ' of ' + PAGES, 56, 790, { width: 483, align: 'right', lineBreak: false });
+    doc.fillColor('#000000');
+    doc.page.margins.bottom = bottom;
+    doc.x = 56;
+    doc.y = 64;
+  });
+
+  const spaced = 'แ ต ก ต่ า ง กั น ไ ป ม า ส ร้ า ง ค่ า ย ก ล';
+  const thaiFont = firstExisting(THAI_FONT_CANDIDATES);
+  if (thaiFont) doc.registerFont('thai', thaiFont);
+  for (let i = 1; i <= PAGES; i++) {
+    doc.addPage();
+    doc.font('Helvetica-Bold').fontSize(16).text('Chapter ' + i, { width: 483 });
+    doc.moveDown(0.3);
+    doc.font('Helvetica').fontSize(11);
+    for (let k = 0; k < 5; k++) {
+      doc.text(
+        'Paragraph ' + (k + 1) + ' of chapter ' + i + '. ' +
+        'Filler text that keeps every page realistically full so that timing, memory use and ' +
+        'the responsiveness of the interface are all exercised the way a real book would exercise them.',
+        { width: 483, lineGap: 2 }
+      );
+      doc.moveDown(0.3);
+    }
+    // หน้าที่ "ผิดปกติ" แทรกเป็นระยะ เพื่อทดสอบกฎทำความสะอาดและหน้าที่หนักกว่าปกติ
+    if (i % 500 === 0) {
+      doc.moveDown(0.5);
+      doc.font('Helvetica').fontSize(11).text('Thai spacing artifact sample below:', { width: 483 });
+      if (thaiFont) {
+        doc.font('thai').fontSize(12);
+        for (let k = 0; k < 20; k++) doc.text(spaced, { width: 483 });
+        doc.font('Helvetica').fontSize(11);
+      }
+    }
+    if (i % 997 === 0) {
+      // หน้าที่มี text item ย่อย ๆ จำนวนมาก
+      for (let k = 0; k < 400; k++) {
+        doc.text(String(k % 10), 56 + (k % 40) * 12, 300 + Math.floor(k / 40) * 12, { lineBreak: false });
+      }
+    }
+  }
+  await write(doc, 'sample-huge.pdf');
+}
+
 (async () => {
   await makeEnglish();
   await makeThai();
   await makeThai({ fixEncoding: false, out: 'sample-th-broken.pdf' });
+  await makeThaiSpaced();
   await makeScanned();
   makeBroken();
   if (process.argv.includes('--large')) await makeLarge();
+  if (process.argv.includes('--huge')) await makeHuge();
   console.log('เขียนไฟล์ตัวอย่างไว้ที่', OUT);
 })();

@@ -73,6 +73,32 @@ await page.waitForFunction(() => document.querySelectorAll('#ai-model-list optio
 check('โหลดรายชื่อโมเดลจากคีย์ได้', (await page.locator('#ai-model-list option').count()) >= 2);
 check('ค่าเริ่มต้นเป็นโมเดล Flash รุ่นประหยัด', (await page.inputValue('#ai-model-input')).includes('flash-lite'));
 
+/* ---------------- ปุ่มทำความสะอาดข้อความ (สำหรับไฟล์ที่แปลงไว้ก่อนมีฟีเจอร์นี้) ---------------- */
+console.log('ปุ่มทำความสะอาดข้อความ');
+await page.uncheck('#set-cleanThaiSpacing'); // จำลองไฟล์เก่าที่แปลงไว้ตอนยังไม่มีการทำความสะอาด
+await page.setInputFiles('#file-input', [path.join(here, 'fixtures', 'sample-th-spaced.pdf')]);
+await page.click('#start-btn');
+await page.waitForFunction(() => document.getElementById('overall-label').textContent.includes('เสร็จสิ้น'), null, { timeout: 120000 });
+await page.locator('.file-item', { hasText: 'sample-th-spaced.pdf' }).getByText('ดู / แก้ไข').click();
+await page.waitForSelector('#preview-overlay:not(.hidden)');
+const dirty = await page.inputValue('#preview-editor');
+check('ปิดการทำความสะอาดแล้วข้อความยังเพี้ยนอยู่', dirty.includes('ท าไม') && dirty.includes('แ ต ก'));
+await page.click('#preview-clean');
+await page.waitForFunction(
+  () => !document.getElementById('preview-editor').value.includes('ท าไม'),
+  null,
+  { timeout: 30000 }
+);
+const cleaned = await page.inputValue('#preview-editor');
+check('กดปุ่มแล้ว “ท าไม” กลายเป็น “ทำไม”', cleaned.includes('ทำไม') && !cleaned.includes('ท าไม'));
+check('กดปุ่มแล้วตัวอักษรที่ถูกเว้นวรรคถูกยุบ', cleaned.includes('แตกต่างกันไปมาสร้างค่ายกล'));
+check('สแกนใหม่หลังทำความสะอาด (ไม่เหลือจุดที่ต้องใช้ AI)',
+  (await page.locator('.ai-issue').count()) === 0 || (await page.textContent('#tab-ai-count')) === '',
+  await page.textContent('#tab-ai-count'));
+await page.click('#preview-close');
+await page.click('#clear-btn');
+await page.check('#set-cleanThaiSpacing');
+
 /* ---------------- แปลงไฟล์ที่ข้อความเพี้ยน ---------------- */
 console.log('แปลงไฟล์ที่ font encoding เพี้ยน');
 await page.setInputFiles('#file-input', [BROKEN]);

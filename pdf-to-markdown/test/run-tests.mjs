@@ -14,6 +14,8 @@ import { repairThai } from '../js/core/thai.js';
 import { looksLikePageNumber, normalizeForCompare } from '../js/core/headerfooter.js';
 import { matchListItem, joinWrapped } from '../js/core/markdown.js';
 import { scanIssues, summarizeIssues, validateSuggestion, hasDamage } from '../js/core/issues.js';
+import { cleanupThaiText, collapseSpacedThaiRun, isSuspiciousSpace } from '../js/core/thai.js';
+import { withTimeout } from '../js/core/convert.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name) => path.join(here, 'fixtures', name);
@@ -102,6 +104,67 @@ section('sample-scanned.pdf (หน้าสแกน ไม่มี text layer
   check('ผลลัพธ์ว่าง ไม่มีขยะ', markdown.trim().length === 0);
 }
 
+/* ---------------- ทำความสะอาดช่องว่างที่เพี้ยน (ไม่ใช้ AI) ---------------- */
+section('ทำความสะอาดข้อความไทยด้วยกฎ (เคสจริงจากผู้ใช้)');
+{
+  const clean = (t) => cleanupThaiText(t).text;
+  check('“ท าไม” -> “ทำไม”', clean('ท าไม') === 'ทำไม', clean('ท าไม'));
+  check('“แ ต ก ต่ า ง กั น ไ ป ม า ส ร้ า ง ค่ า ย ก ล” -> “แตกต่างกันไปมาสร้างค่ายกล”',
+    clean('แ ต ก ต่ า ง กั น ไ ป ม า ส ร้ า ง ค่ า ย ก ล') === 'แตกต่างกันไปมาสร้างค่ายกล',
+    clean('แ ต ก ต่ า ง กั น ไ ป ม า ส ร้ า ง ค่ า ย ก ล'));
+  check('“ท่ าน” -> “ท่าน” (ไม่กลายเป็นสระอำ)', clean('ท่ าน') === 'ท่าน', clean('ท่ าน'));
+  check('“เ ป็ น” -> “เป็น”', clean('เ ป็ น') === 'เป็น', clean('เ ป็ น'));
+  check('“ทั น ที” -> “ทันที” (ช่องว่างหน้าสระบน)', clean('ทั น ที') === 'ทันที', clean('ทั น ที'));
+
+  const keep = [
+    'ทั้งหมดนี้ถูกต้องอยู่แล้ว ไม่ควรถูกแก้ไข',
+    'ของใช้ต่าง ๆ ในคลังสินค้า มีทั้งของสดและของแห้ง',
+    'ราคา 25 บาท ต่อ ชิ้น และมีส่วนลด 10 เปอร์เซ็นต์',
+    'This is plain English text that must not change.',
+    '| ประเภทสินค้า | รอบการนับ | ผู้รับผิดชอบ |',
+    '# บทที่ 1 ภาพรวมระบบ',
+  ];
+  check('ข้อความที่ถูกต้องอยู่แล้วต้องไม่ถูกแตะ', keep.every((t) => clean(t) === t),
+    keep.filter((t) => clean(t) !== t).join(' | '));
+  check('ยุบเฉพาะเมื่อมีตัวอักษรเดี่ยวติดกันตั้งแต่ 3 ตัว',
+    collapseSpacedThaiRun('ก ข').collapsed === 0 && collapseSpacedThaiRun('ก ข ค').collapsed === 1);
+  check('รู้จักช่องว่างที่น่าสงสัย', isSuspiciousSpace('ท าไม', 1) && !isSuspiciousSpace('ของ ดี', 3));
+}
+
+section('ทำความสะอาดในกระบวนการแปลงจริง (sample-th-spaced.pdf)');
+{
+  const { markdown, stats } = await convertFile(fixture('sample-th-spaced.pdf'));
+  check('เคส “ท าไม” หายไปหลังแปลง', markdown.includes('ทำไม') && !markdown.includes('ท าไม'));
+  check('เคสตัวอักษรถูกเว้นวรรคทีละตัวถูกยุบแล้ว',
+    markdown.includes('แตกต่างกันไปมาสร้างค่ายกล') && !markdown.includes('แ ต ก'));
+  check('เคส “ท่ าน” ถูกแก้เป็น “ท่าน”', markdown.includes('ท่านจะเห็น'));
+  check('รายงานสถิติการทำความสะอาดกลับมาด้วย', !!(stats.cleanup && stats.cleanup.total > 0),
+    JSON.stringify(stats.cleanup));
+  check('ประโยคที่ถูกต้องอยู่แล้วไม่ถูกทำลาย', markdown.includes('ไม่ควรถูกแก้ไขโดยไม่จำเป็น') && markdown.includes('ต่าง ๆ'));
+  check('ไม่เหลือจุดที่ต้องให้ AI แก้เลย', scanIssues(markdown).length === 0,
+    scanIssues(markdown).map((i) => i.text).join(' | '));
+
+  const raw = await convertFile(fixture('sample-th-spaced.pdf'), { cleanThaiSpacing: false });
+  check('ถ้าปิดการทำความสะอาด ปัญหาจะยังอยู่ (พิสูจน์ว่ากฎนี้ทำงานจริง)', raw.markdown.includes('ท าไม'));
+  check('และตัวสแกนจะจับได้ว่าเป็นจุดปัญหา', scanIssues(raw.markdown).length > 0);
+}
+
+section('ขอบเขตของจุดปัญหาต้องครอบคลุมทั้งคำ');
+{
+  const text = 'วันนี้ท าไมถึงมาสาย';
+  const issues = scanIssues(text);
+  check('จับช่วงได้ไม่ใช่แค่ตัวอักษรเดียว', issues.length === 1 && issues[0].length > 4,
+    JSON.stringify(issues.map((i) => i.text)));
+  check('ช่วงครอบคลุมทั้งคำที่ถูกช่องว่างหั่น', issues[0] && issues[0].text.includes('ท าไม'),
+    issues[0] && issues[0].text);
+  check('แทนที่ทั้งช่วงแล้วได้ประโยคที่ถูกต้อง',
+    text.slice(0, issues[0].index) + 'วันนี้ทำไมถึงมาสาย'.slice(issues[0].index) === 'วันนี้ทำไมถึงมาสาย');
+
+  const spaced = scanIssues('เขา แ ต ก ต่ า ง กั น มาก');
+  check('ช่วงของตัวอักษรที่ถูกเว้นวรรครวมทั้งกลุ่ม',
+    spaced.length === 1 && spaced[0].text === 'แ ต ก ต่ า ง กั น', JSON.stringify(spaced.map((i) => i.text)));
+}
+
 /* ---------------- ตัวสแกนจุดที่ font encoding เพี้ยน ---------------- */
 section('ตัวสแกนจุดข้อความเพี้ยน (ใช้กับฟีเจอร์แก้ด้วย AI)');
 {
@@ -110,7 +173,8 @@ section('ตัวสแกนจุดข้อความเพี้ยน (
   const sum = summarizeIssues(issues);
   check('เจอจุดที่เพี้ยนในไฟล์ที่ ToUnicode เสีย', issues.length > 10, issues.length + ' จุด');
   check('ทุกจุดมีย่อหน้าเป็นบริบทติดมาด้วย', issues.every((i) => i.context && i.context.length > i.text.length));
-  check('ช่วงข้อความที่ส่งให้ AI สั้นพอ (ไม่ส่งทั้งย่อหน้าไปแก้)', issues.every((i) => i.length <= 30));
+  check('ช่วงข้อความที่ส่งให้ AI ไม่ยาวเกินกำหนด', issues.every((i) => i.length <= 60),
+    Math.max(...issues.map((i) => i.length)) + ' ตัวอักษร');
   check('ระบุตำแหน่งในข้อความได้ถูกต้อง',
     issues.every((i) => broken.markdown.slice(i.index, i.index + i.length) === i.text));
   check('บอกเหตุผลของแต่ละจุด', issues.every((i) => i.reasons.length > 0));
@@ -180,6 +244,71 @@ if (fs.existsSync(large)) {
   check('ใช้เวลาไม่เกิน 30 วินาที', secs < 30, secs.toFixed(1) + ' วินาที');
 } else {
   console.log('\n(ข้าม sample-large.pdf — สร้างได้ด้วย node test/make-fixtures.js --large)');
+}
+
+/* ---------------- กันหน้าที่ค้าง + ประสิทธิภาพ ---------------- */
+section('กันหน้าที่ค้าง (timeout ต่อหน้า)');
+{
+  const fast = await withTimeout(Promise.resolve('ok'), 1000, 'งานเร็ว');
+  check('งานที่เสร็จทันเวลาได้ผลลัพธ์ปกติ', fast === 'ok');
+
+  let timedOut = null;
+  try {
+    await withTimeout(new Promise((r) => setTimeout(r, 500)), 30, 'งานช้า');
+  } catch (err) {
+    timedOut = err;
+  }
+  check('งานที่ช้าเกินกำหนดถูกตัดทิ้งพร้อมชื่อ error ที่ระบุได้', timedOut && timedOut.name === 'PageTimeoutError',
+    timedOut && timedOut.name);
+
+  const tiny = await convertFile(fixture('sample-en.pdf'), { pageTimeoutMs: 1 });
+  check('ตั้ง timeout สั้นมากแล้วยังแปลงจบ ไม่โยน error ทิ้งทั้งไฟล์', typeof tiny.markdown === 'string');
+  check('รายงานจำนวนหน้าที่ข้ามไว้ในสถิติ', typeof tiny.stats.skippedPages === 'number');
+}
+
+section('กัน regex ระเบิด (catastrophic backtracking)');
+{
+  const bomb1 = 'ก '.repeat(40000);
+  const t1 = Date.now();
+  const cleaned = cleanupThaiText(bomb1);
+  const ms1 = Date.now() - t1;
+  check('ยุบตัวอักษรที่ถูกเว้นวรรค 40,000 ตัวได้เร็ว', ms1 < 2000, ms1 + ' ms');
+  check('ผลลัพธ์ถูกยุบจริง (ช่องว่างระหว่างตัวอักษรหายไป)',
+    cleaned.text.length <= bomb1.length * 0.55 && !cleaned.text.includes('ก ก'),
+    cleaned.text.length + ' จาก ' + bomb1.length);
+
+  const bomb2 = ('ฝˡายบัญชี ทัˣงหมด '.repeat(5000));
+  const t2 = Date.now();
+  const found = scanIssues(bomb2);
+  const ms2 = Date.now() - t2;
+  check('สแกนข้อความเสียหาย 10,000 จุดได้เร็ว', ms2 < 5000, ms2 + ' ms, ' + found.length + ' จุด');
+
+  const bomb3 = ('เ' + 'า'.repeat(5000) + ' ').repeat(50);
+  const t3 = Date.now();
+  cleanupThaiText(bomb3);
+  scanIssues(bomb3);
+  check('ข้อความรูปแบบผิดปกติสุดขั้วก็ไม่ค้าง', Date.now() - t3 < 3000, (Date.now() - t3) + ' ms');
+}
+
+const huge = fixture('sample-huge.pdf');
+if (fs.existsSync(huge)) {
+  section('sample-huge.pdf (4,000 หน้า — ทดสอบว่าไม่ค้าง)');
+  const t0 = Date.now();
+  const { markdown, stats } = await convertFile(huge);
+  const secs = (Date.now() - t0) / 1000;
+  check('แปลงจบครบ 4,000 หน้า', stats.pages === 4000 && stats.processedPages === 4000,
+    stats.processedPages + '/' + stats.pages);
+  check('ไม่มีหน้าไหนถูกข้าม', stats.skippedPages === 0, stats.skippedPages + ' หน้า');
+  check('ใช้เวลาไม่เกิน 90 วินาที', secs < 90, secs.toFixed(1) + ' วินาที');
+  check('มีข้อมูลเวลาแต่ละขั้นตอนใน log', !!(stats.timings && stats.timings.slowestPage),
+    JSON.stringify(stats.timings));
+  check('ทำความสะอาดข้อความไทยในไฟล์ใหญ่ได้', stats.cleanup.collapsedRuns > 0, JSON.stringify(stats.cleanup));
+  const t1 = Date.now();
+  scanIssues(markdown);
+  check('สแกนหาจุดปัญหาบนเอกสาร ' + (markdown.length / 1e6).toFixed(1) + ' MB เร็วพอ', Date.now() - t1 < 10000,
+    (Date.now() - t1) + ' ms');
+} else {
+  console.log('\n(ข้าม sample-huge.pdf — สร้างได้ด้วย node test/make-fixtures.js --huge)');
 }
 
 console.log('\n' + '='.repeat(50));

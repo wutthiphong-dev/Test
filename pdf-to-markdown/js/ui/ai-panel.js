@@ -14,6 +14,8 @@ function escapeHtml(text) {
 
 export function createAiPanel(options) {
   const { client, getText, setText, onLog, toast, onApplied } = options;
+  // สแกนหาจุดปัญหารันใน Web Worker (ฉีดเข้ามาจาก app.js) — ถ้าไม่ได้ส่งมาจะ fallback มาทำในเธรดนี้
+  const scanText = options.scanText || (async (text, opts) => scanIssues(text, opts));
 
   const state = {
     issues: [],
@@ -28,10 +30,22 @@ export function createAiPanel(options) {
   };
 
   /* ---------------- สแกน ---------------- */
-  function scan() {
+  let scanSeq = 0;
+
+  async function scan() {
+    const mySeq = ++scanSeq;
     const text = getText();
     const includeMedium = $('ai-include-medium').checked;
-    state.issues = scanIssues(text, { includeMedium });
+    $('ai-summary').textContent = 'กำลังสแกน…';
+    let found = [];
+    try {
+      found = await scanText(text, { includeMedium });
+    } catch (err) {
+      onLog('error', 'สแกนหาจุดปัญหาไม่สำเร็จ: ' + err.message);
+      found = [];
+    }
+    if (mySeq !== scanSeq) return; // มีการสแกนใหม่ซ้อนเข้ามาแล้ว
+    state.issues = found;
     state.byId = new Map();
     for (const issue of state.issues) {
       let entry = { status: 'pending', suggestion: '', error: '' };
@@ -418,11 +432,15 @@ export function createAiPanel(options) {
       $('ai-confirm').classList.add('hidden');
       $('ai-run-progress').classList.add('hidden');
       $('ai-empty').textContent = 'กด “สแกนใหม่” เพื่อค้นหาจุดที่อาจเพี้ยนจาก font encoding';
-      scan();
+      return scan();
     },
     /** เรียกเมื่อสลับมาที่แท็บนี้ หรือข้อความถูกแก้จากที่อื่น */
     refresh() {
-      scan();
+      return scan();
+    },
+    /** จำนวนจุดที่พบล่าสุด (ใช้อัปเดตป้ายในรายการไฟล์) */
+    issueCount() {
+      return state.issues.length;
     },
     setModel(model) {
       state.model = model;

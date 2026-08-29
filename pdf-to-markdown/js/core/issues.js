@@ -11,6 +11,8 @@
  * โมดูลนี้ไม่พึ่ง DOM จึงเทสต์ด้วย Node ได้
  */
 
+import { isSuspiciousSpace, isThaiMark, THAI_MARKS } from './thai.js';
+
 const THAI = '฀-๿';
 const THAI_RE = new RegExp('[' + THAI + ']');
 const TONE = '่-๋';
@@ -38,6 +40,7 @@ export const REASON_LABELS = {
   'leftover-nikhahit': 'มีนิคหิตค้างอยู่ (สระอำอาจแตก)',
   'double-tone': 'มีวรรณยุกต์ซ้อนกันสองตัว',
   'dropped-vowel': 'พยัญชนะเดี่ยวไม่มีสระ อาจมีสระหายไป',
+  'space-in-word': 'มีช่องว่างแทรกกลางคำ',
 };
 
 const HIGH = new Set(['strange-char', 'latin-in-thai', 'replacement-char', 'double-tone', 'orphan-mark']);
@@ -97,6 +100,13 @@ function findDamagedPositions(paragraph) {
     // สระ/วรรณยุกต์ลอยหน้าคำ (ไม่มีพยัญชนะรองรับ)
     if (isMark(ch) && !isThai(prev)) {
       add(i, 'orphan-mark');
+      continue;
+    }
+    // ช่องว่างแทรกกลางคำแบบที่เป็นไปไม่ได้ในภาษาไทย
+    // (ปกติขั้นตอนทำความสะอาดจะจัดการไปแล้ว นี่คือตาข่ายกันพลาดกรณีปิดตัวเลือกนั้นไว้)
+    if ((ch === ' ' || ch === '\t') && isThai(prev) && isThai(next) &&
+        (isMark(next) || 'ะาำๅ'.includes(next) || 'เแโใไ'.includes(prev))) {
+      add(i, 'space-in-word');
     }
   }
   return found;
@@ -121,23 +131,47 @@ function findDroppedVowelTokens(paragraph) {
   return out;
 }
 
-/** ขยายช่วงรอบ ๆ จุดเสียหายให้เป็นข้อความสั้น ๆ ที่ AI แก้ได้ */
-function expandSpot(paragraph, from, to, pad) {
+/** อักขระที่ถือว่าเป็นขอบของคำ (นอกเหนือจากช่องว่าง) */
+function isBoundaryChar(ch) {
+  return !ch || /[\s,.;:!?()\[\]{}"'|/\\<>*#+=~`–—…]/.test(ch);
+}
+
+/**
+ * ขยายช่วงรอบ ๆ จุดเสียหายให้ครอบคลุม "ทั้งคำ" หรือ "กลุ่มอักขระที่เสียหายต่อเนื่องกัน"
+ *
+ * - หยุดที่ช่องว่างจริงหรือเครื่องหมายวรรคตอน
+ * - แต่ถ้าช่องว่างนั้นน่าสงสัยว่าเป็นความเสียหายเอง (เช่น "ท าไม", "แ ต ก") จะข้ามไปรวมด้วย
+ * - ถ้าคำยาวเกิน maxSpot ค่อยหดเหลือเฉพาะรอบ ๆ จุดเสียหาย
+ */
+function expandSpot(paragraph, from, to, pad, maxSpot) {
+  const canCross = (index) => {
+    const ch = paragraph[index];
+    if (ch === ' ' || ch === '\t') return isSuspiciousSpace(paragraph, index);
+    return !isBoundaryChar(ch);
+  };
+
   let start = from;
+  while (start > 0 && canCross(start - 1)) start -= 1;
   let end = to;
-  let left = pad;
-  while (left > 0 && start > 0 && !isSpace(paragraph[start - 1])) {
-    start -= 1;
-    left -= 1;
+  while (end < paragraph.length && canCross(end)) end += 1;
+
+  // คำยาวเกินไป -> เอาเฉพาะรอบ ๆ จุดเสียหาย แต่ยังต้องรวมช่องว่างที่น่าสงสัยที่ติดกันอยู่
+  if (end - start > maxSpot) {
+    let left = Math.max(start, from - pad);
+    let right = Math.min(end, to + pad);
+    while (left > start && canCross(left - 1) && (paragraph[left - 1] === ' ' || paragraph[left - 1] === '\t')) left -= 1;
+    while (right < end && canCross(right) && (paragraph[right] === ' ' || paragraph[right] === '\t')) right += 1;
+    start = left;
+    end = right;
   }
-  let right = pad;
-  while (right > 0 && end < paragraph.length && !isSpace(paragraph[end])) {
-    end += 1;
-    right -= 1;
-  }
-  // อย่าให้ช่วงเริ่มด้วยสระ/วรรณยุกต์ที่หลุดจากพยัญชนะ และอย่าตัดกลาง cluster
-  while (start > 0 && isMark(paragraph[start])) start -= 1;
-  while (end < paragraph.length && isMark(paragraph[end])) end += 1;
+
+  // ห้ามเริ่ม/จบกลาง cluster (สระหรือวรรณยุกต์ต้องอยู่กับพยัญชนะของมัน)
+  while (start > 0 && isThaiMark(paragraph[start])) start -= 1;
+  while (end < paragraph.length && isThaiMark(paragraph[end])) end += 1;
+  // ตัดช่องว่างหัวท้ายออก (ช่องว่างจริงไม่ควรติดมากับช่วงที่จะส่งให้ AI)
+  while (start < end && /\s/.test(paragraph[start]) && !isSuspiciousSpace(paragraph, start)) start += 1;
+  while (end > start && /\s/.test(paragraph[end - 1]) && !isSuspiciousSpace(paragraph, end - 1)) end -= 1;
+
   return [start, end];
 }
 
@@ -151,8 +185,12 @@ function expandSpot(paragraph, from, to, pad) {
 export function scanIssues(text, options = {}) {
   const includeMedium = options.includeMedium !== false;
   const maxContext = options.maxContext || 1500;
-  const pad = options.pad ?? 6;
+  const pad = options.pad ?? 12;
+  const maxSpot = options.maxSpot ?? 60;
   const mergeDistance = options.mergeDistance ?? 6;
+  // คำนวณตำแหน่งต้นบรรทัดครั้งเดียว แล้วค้นแบบ binary search
+  // (เดิมใช้ text.slice(0, i).split('\n').length ต่อจุด ซึ่งเป็น O(n²) กับเอกสารหลายพันหน้า)
+  const lineStarts = buildLineStarts(text);
   const issues = [];
 
   for (const [pStart, pEnd] of paragraphRanges(text)) {
@@ -193,7 +231,7 @@ export function scanIssues(text, options = {}) {
       const severity = reasons.some((r) => HIGH.has(r)) ? 'high' : 'medium';
       if (severity !== 'high' && !includeMedium) continue;
 
-      const [start, end] = expandSpot(paragraph, cluster.from, cluster.to, pad);
+      const [start, end] = expandSpot(paragraph, cluster.from, cluster.to, pad, maxSpot);
       const spot = paragraph.slice(start, end);
       if (!spot.trim()) continue;
 
@@ -208,13 +246,33 @@ export function scanIssues(text, options = {}) {
         spotInContext: start,
         reasons,
         severity,
-        line: text.slice(0, pStart + start).split('\n').length,
+        line: lineNumberAt(lineStarts, pStart + start),
       });
     }
   }
 
   issues.sort((a, b) => a.index - b.index);
   return issues;
+}
+
+/** ตำแหน่งเริ่มต้นของแต่ละบรรทัด (ใช้หาเลขบรรทัดแบบ O(log n)) */
+function buildLineStarts(text) {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\n') starts.push(i + 1);
+  }
+  return starts;
+}
+
+function lineNumberAt(starts, index) {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= index) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
 }
 
 /** สรุปจำนวนจุด และจำนวนข้อความไม่ซ้ำ (= จำนวนครั้งที่ต้องเรียก AI จริง) */

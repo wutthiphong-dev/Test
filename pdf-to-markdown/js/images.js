@@ -44,13 +44,20 @@ function getImageObject(page, objId, timeoutMs = 8000) {
   });
 }
 
+/** สร้าง canvas ให้ได้ทั้งบนหน้าเว็บและใน Web Worker */
+function createCanvas(width, height) {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
 function imageToCanvas(img) {
   const width = img.width;
   const height = img.height;
   if (!width || !height) return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
 
   const bitmap = img.bitmap || (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap ? img : null);
@@ -98,6 +105,7 @@ function imageToCanvas(img) {
 }
 
 function canvasToBlob(canvas) {
+  if (canvas.convertToBlob) return canvas.convertToBlob({ type: 'image/png' });
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
 }
 
