@@ -489,6 +489,58 @@ async function makeDroppedGlyphs() {
   fs.writeFileSync(path.join(OUT, 'sample-th-dropped.pdf'), await doc.save());
 }
 
+/* ---------- เอกสารไทยที่ ToUnicode ชี้ไปที่ Private Use Area ของฟอนต์ ---------- */
+/*
+ * จำลองอาการจริงจากผู้ใช้: ฟอนต์ตระกูล Angsana/Cordia เก็บรูปแปรของวรรณยุกต์ไว้ใน U+F700–U+F71A
+ * พอสกัดข้อความออกมาจึงกลายเป็นกล่องสี่เหลี่ยมเต็มไปหมด ทั้งที่ตัวอักษรจริงถูกต้อง
+ */
+async function makeThaiPua() {
+  const regularPath = firstExisting(THAI_FONT_CANDIDATES);
+  if (!regularPath) {
+    console.warn('ข้ามไฟล์ตัวอย่าง PUA: ไม่พบฟอนต์ไทยในเครื่อง');
+    return;
+  }
+  const { PDFDocument } = require('pdf-lib');
+  const fontkit = require('@pdf-lib/fontkit');
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const font = await doc.embedFont(fs.readFileSync(regularPath), { subset: false });
+  const page = doc.addPage([595.28, 841.89]);
+
+  const lines = [
+    'บทที่ 351 วานรขาวลากดาบ คำพูดของวิญญูชน',
+    'บนเส้นทางของชีวิตคน มักจะต้องเจอฝนกระหน่ำลมพัดแรง',
+    'นี่เป็นการที่สวรรค์กำลังบอกเตือนคนบนโลกว่า',
+    'พวกเจ้าอาศัยอยู่ใต้ชายคาของคนอื่นก็จงก้มหน้ายอมรับ',
+    'อาจารย์ฝึกยุทธ์นั่งอยู่ข้างโต๊ะหิน ถือกระเป๋าใบเล็ก',
+    'เขาเปิดปากพูดด้วยน้ำเสียงเย็นชาว่าจะปกป้องภูเขาลูกนี้',
+  ];
+  let y = 760;
+  for (const line of lines) {
+    page.drawText(line, { x: 56, y, size: 16, font });
+    y -= 40;
+  }
+
+  // ชี้ ToUnicode ของวรรณยุกต์/สระบนไปที่ PUA เหมือนที่ฟอนต์ไทยหลายตัวทำ
+  const toPua = { 0x0e48: 0xf70a, 0x0e49: 0xf70b, 0x0e4a: 0xf70c, 0x0e4b: 0xf70d,
+                  0x0e4c: 0xf70e, 0x0e47: 0xf712, 0x0e31: 0xf710 };
+  const emb = font.embedder;
+  const byId = new Map();
+  for (const g of emb.glyphCache.access()) byId.set(g.id, g);
+  // ต้องรวม glyph รูปแปรที่ได้จาก GSUB ด้วย ไม่งั้นจะไม่มีรายการใน ToUnicode
+  for (const line of lines) {
+    for (const g of emb.font.layout(line, emb.fontFeatures).glyphs) if (!byId.has(g.id)) byId.set(g.id, g);
+  }
+  for (const g of byId.values()) {
+    const m = /^uni([0-9A-Fa-f]{4})/.exec(g.name || '');
+    if (!m) continue;
+    const cp = parseInt(m[1], 16);
+    g.codePoints = [toPua[cp] !== undefined ? toPua[cp] : cp];
+  }
+  emb.glyphCache.value = [...byId.values()].sort((a, b) => a.id - b.id);
+  fs.writeFileSync(path.join(OUT, 'sample-th-pua.pdf'), await doc.save());
+}
+
 /* ---------- ไฟล์เสีย (ตัดกลางไฟล์) สำหรับทดสอบว่าคิวไม่หยุดทั้งหมด ---------- */
 function makeBroken() {
   const src = fs.readFileSync(path.join(OUT, 'sample-en.pdf'));
@@ -557,6 +609,7 @@ async function makeHuge() {
   await makeThai({ fixEncoding: false, out: 'sample-th-broken.pdf' });
   await makeThaiSpaced();
   await makeDroppedGlyphs();
+  await makeThaiPua();
   await makeScanned();
   makeBroken();
   if (process.argv.includes('--large')) await makeLarge();

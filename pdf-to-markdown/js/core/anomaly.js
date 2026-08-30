@@ -178,6 +178,11 @@ export function findMissingGlyphRegions(page, options = {}) {
         });
       };
 
+      // 0) วรรณยุกต์ที่แปลงจากรหัส PUA ได้ แต่สระบนหายไปตั้งแต่ต้นทาง — ต้องอ่านจากภาพเท่านั้น
+      for (const spot of seg.puaVowelSpots || []) {
+        add(spot - contextChars, spot + contextChars + 1, ['pua-vowel']);
+      }
+
       // 1) tofu
       if (wantTofu) {
         for (let i = 0; i < seg.text.length; i++) {

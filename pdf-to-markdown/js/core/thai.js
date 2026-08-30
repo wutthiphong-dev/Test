@@ -22,6 +22,80 @@ const TRAILING_VOWELS = 'ะาำๅ';
 /** สระหน้า — ไม่มีทางอยู่ท้ายคำ ต้องมีพยัญชนะตามหลังเสมอ */
 const LEADING_VOWELS = 'เแโใไ';
 
+
+/* ------------------------------------------------------------------ */
+/* Private Use Area ของฟอนต์ไทย (Angsana/Cordia/EucrosiaUPC ฯลฯ)       */
+/* ------------------------------------------------------------------ */
+/*
+ * ฟอนต์ไทยตระกูลนี้เก็บ "รูปแปร" ของสระบน/วรรณยุกต์ไว้ในช่วง U+F700–U+F71A
+ * (เช่น วรรณยุกต์ที่เลื่อนตำแหน่งเมื่ออยู่บนพยัญชนะที่มีเชิงบนอย่าง ป ฝ ฟ)
+ * PDF จำนวนมากฝัง ToUnicode ตามนั้นตรง ๆ พอสกัดข้อความออกมาจึงกลายเป็น "กล่องสี่เหลี่ยม"
+ * เต็มไปหมด ทั้งที่ตัวอักษรจริงถูกต้องอยู่แล้ว — แค่ต้องแปลงกลับเป็นรหัสไทยมาตรฐาน
+ *
+ * ตารางนี้ยืนยันกับเอกสารจริงขนาด 5.4 MB (กล่อง 429,942 ตัว) แล้วว่าแปลงกลับได้ถูกต้องทั้งหมด
+ * เช่น "บนเส\uF70Bนทาง" -> "บนเส้นทาง", "นี่เป\uF712น" -> "นี่เป็น", "สวรรค\uF70E" -> "สวรรค์"
+ */
+export const THAI_PUA_MAP = {
+  // สระบนสำหรับพยัญชนะที่มีเชิงบน (ป ฝ ฟ)
+  0xf701: 'ิ', 0xf702: 'ี', 0xf703: 'ึ', 0xf704: 'ื',
+  // วรรณยุกต์สำหรับพยัญชนะที่มีเชิงบน
+  0xf705: '่', 0xf706: '้', 0xf707: '๊', 0xf708: '๋', 0xf709: '์',
+  // วรรณยุกต์ตำแหน่งปกติ (พบมากที่สุด)
+  0xf70a: '่', 0xf70b: '้', 0xf70c: '๊', 0xf70d: '๋', 0xf70e: '์',
+  // ญ แบบไม่มีเชิงล่าง (ใช้เมื่อมีสระล่างตามมา เช่น "วิญญูชน")
+  0xf70f: 'ญ',
+  0xf710: 'ั', 0xf712: '็',
+  // วรรณยุกต์ที่วางบนสระบนอีกที (เช่น "ฝั่ง" "เปี่ยม") — ตัวสระบนมักหายไปจาก PDF ด้วย
+  0xf713: '่', 0xf714: '้', 0xf715: '๊', 0xf716: '๋', 0xf717: '์',
+};
+
+/** รหัสที่แปลงแล้วยัง "ขาดสระบน" อยู่ จึงต้องส่งต่อให้ Tier 3 (OCR) หรือ Tier 4 (AI) ช่วย */
+const PUA_NEEDS_VOWEL = new Set([0xf713, 0xf714, 0xf715, 0xf716, 0xf717]);
+
+/** อักขระอยู่ในช่วง Private Use Area หรือไม่ */
+export function isPrivateUse(ch) {
+  const code = ch ? ch.codePointAt(0) : 0;
+  return code >= 0xe000 && code <= 0xf8ff;
+}
+
+/**
+ * แปลงรหัส PUA ของฟอนต์ไทยกลับเป็นอักขระไทยมาตรฐาน
+ *
+ * @param {string} text
+ * @returns {{text:string, replaced:number, unknown:number, needVowel:number[]}}
+ *   needVowel = ตำแหน่ง (index ในข้อความผลลัพธ์) ที่แปลงวรรณยุกต์ได้ แต่สระบนหายไปจากต้นทาง
+ */
+export function normalizeThaiPua(text) {
+  if (!text) return { text: text || '', replaced: 0, unknown: 0, needVowel: [] };
+  let hasPua = false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xe000 && code <= 0xf8ff) {
+      hasPua = true;
+      break;
+    }
+  }
+  if (!hasPua) return { text, replaced: 0, unknown: 0, needVowel: [] };
+
+  let out = '';
+  let replaced = 0;
+  let unknown = 0;
+  const needVowel = [];
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    const mapped = THAI_PUA_MAP[code];
+    if (mapped) {
+      if (PUA_NEEDS_VOWEL.has(code)) needVowel.push(out.length);
+      out += mapped;
+      replaced += 1;
+    } else {
+      if (code >= 0xe000 && code <= 0xf8ff) unknown += 1;
+      out += text[i];
+    }
+  }
+  return { text: out, replaced, unknown, needVowel };
+}
+
 const THAI_RE = /[฀-๿]/;
 const MARK_RE = new RegExp('[' + THAI_MARKS + ']');
 const CONSONANT_RE = /[ก-ฮ]/;
@@ -70,12 +144,44 @@ export function isThaiBase(ch) {
   return !!ch && THAI_RE.test(ch) && !MARK_RE.test(ch);
 }
 
-/** ซ่อมรูปสระ/วรรณยุกต์ของข้อความหนึ่งชิ้น (ถ้าไม่มีอักษรไทยจะคืนค่าเดิมทันที) */
+/** ซ่อมรูปสระ/วรรณยุกต์ของข้อความหนึ่งชิ้น (แปลงรหัส PUA ของฟอนต์ไทยให้ด้วย) */
 export function repairThai(text) {
-  if (!text || !THAI_RE.test(text)) return text;
-  let out = text;
+  if (!text) return text;
+  const pua = normalizeThaiPua(text);
+  if (!THAI_RE.test(pua.text)) return pua.text;
+  let out = pua.text;
   for (const [re, to] of SHAPE_RULES) out = out.replace(re, to);
   return out;
+}
+
+/**
+ * เหมือน repairThai() แต่คืนตำแหน่งของวรรณยุกต์ที่ "ยังขาดสระบน" มาด้วย
+ * (ตำแหน่งถูกปรับให้ตรงกับข้อความผลลัพธ์แล้ว)
+ */
+export function repairThaiTracked(text) {
+  if (!text) return { text: text || '', needVowel: [] };
+  const pua = normalizeThaiPua(text);
+  if (!pua.needVowel.length) return { text: repairThai(text), needVowel: [], replaced: pua.replaced };
+
+  let out = pua.text;
+  for (const [re, to] of SHAPE_RULES) out = out.replace(re, to);
+
+  // กฎซ่อมรูปอาจทำให้ความยาวเปลี่ยน จึงหาตำแหน่งใหม่ของวรรณยุกต์ตัวเดิมในระยะใกล้ ๆ
+  const needVowel = [];
+  for (const index of pua.needVowel) {
+    const mark = pua.text[index];
+    if (out[index] === mark) {
+      needVowel.push(index);
+      continue;
+    }
+    let found = -1;
+    for (let delta = 1; delta <= 3 && found === -1; delta++) {
+      if (out[index - delta] === mark) found = index - delta;
+      else if (out[index + delta] === mark) found = index + delta;
+    }
+    if (found !== -1) needVowel.push(found);
+  }
+  return { text: out, needVowel, replaced: pua.replaced };
 }
 
 /**

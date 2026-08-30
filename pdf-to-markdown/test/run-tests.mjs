@@ -14,7 +14,9 @@ import { repairThai } from '../js/core/thai.js';
 import { looksLikePageNumber, normalizeForCompare } from '../js/core/headerfooter.js';
 import { matchListItem, joinWrapped } from '../js/core/markdown.js';
 import { scanIssues, summarizeIssues, validateSuggestion, hasDamage } from '../js/core/issues.js';
-import { cleanupThaiText, collapseSpacedThaiRun, isSuspiciousSpace } from '../js/core/thai.js';
+import {
+  cleanupThaiText, collapseSpacedThaiRun, isSuspiciousSpace, normalizeThaiPua, THAI_PUA_MAP,
+} from '../js/core/thai.js';
 import { withTimeout } from '../js/core/convert.js';
 import {
   findMissingGlyphRegions, effectiveLength, validateOcrResult, preservesOriginal, TOFU_RE,
@@ -106,6 +108,60 @@ section('sample-scanned.pdf (หน้าสแกน ไม่มี text layer
   check('เตือนว่าหน้านี้อาจเป็นภาพสแกน', warnings.some((w) => w.type === 'low-text'));
   check('เตือนระดับเอกสารว่าน่าจะเป็นไฟล์สแกน', warnings.some((w) => w.type === 'scanned-doc'));
   check('ผลลัพธ์ว่าง ไม่มีขยะ', markdown.trim().length === 0);
+}
+
+/* ---------------- รหัสฟอนต์ไทยใน Private Use Area ---------------- */
+section('แปลงรหัส PUA ของฟอนต์ไทย (สาเหตุของ “กล่องสี่เหลี่ยม”)');
+{
+  const P = (code) => String.fromCharCode(code);
+  const cases = [
+    ['บนเส' + P(0xf70b) + 'นทาง', 'บนเส้นทาง'],
+    ['นี่เป' + P(0xf712) + 'นการที่สวรรค' + P(0xf70e), 'นี่เป็นการที่สวรรค์'],
+    ['เหมือนอย' + P(0xf70a) + 'างตอน', 'เหมือนอย่างตอน'],
+    ['ฝ' + P(0xf703) + 'กยุทธ' + P(0xf70e), 'ฝึกยุทธ์'],
+    ['โต' + P(0xf70c) + 'ะหิน กระเป' + P(0xf708) + 'า', 'โต๊ะหิน กระเป๋า'],
+    ['ป' + P(0xf702) + 'ศาจ กับ ป' + P(0xf701) + 'ด', 'ปีศาจ กับ ปิด'],
+    ['ฟ' + P(0xf706) + 'า และ ฝ' + P(0xf705) + 'าย', 'ฟ้า และ ฝ่าย'],
+    ['คำพูดของวิญ' + P(0xf70f) + 'ูชน', 'คำพูดของวิญญูชน'],
+    ['ประชันป' + P(0xf710) + 'ญญา', 'ประชันปัญญา'],
+    ['ฝ' + P(0xf704) + 'นใจ', 'ฝืนใจ'],
+  ];
+  let ok = 0;
+  for (const [input, want] of cases) {
+    if (repairThai(input) === want) ok += 1;
+    else console.log('      ผิด: ' + JSON.stringify(input) + ' -> ' + JSON.stringify(repairThai(input)) + ' (ควรได้ ' + want + ')');
+  }
+  check('แปลงรหัส PUA กลับเป็นอักขระไทยได้ถูกต้องทุกกรณี', ok === cases.length, ok + '/' + cases.length);
+  check('ครอบคลุมรหัสตั้งแต่ U+F701 ถึง U+F717', Object.keys(THAI_PUA_MAP).length >= 20);
+  check('ข้อความปกติไม่ถูกแตะ', repairThai('ข้อความนี้ถูกต้องอยู่แล้ว') === 'ข้อความนี้ถูกต้องอยู่แล้ว');
+  check('ไม่มี PUA เหลือหลังแปลง',
+    ![...repairThai(cases.map((c) => c[0]).join(' '))].some((ch) => ch.charCodeAt(0) >= 0xe000 && ch.charCodeAt(0) <= 0xf8ff));
+
+  // วรรณยุกต์ที่ยังขาดสระบน ต้องถูกทำเครื่องหมายไว้ให้ Tier 3/4
+  const need = normalizeThaiPua('อีกฝ' + P(0xf713) + 'งหนึ่ง');
+  check('ทำเครื่องหมายจุดที่วรรณยุกต์มาแต่สระบนหาย', need.needVowel.length === 1 && need.text === 'อีกฝ่งหนึ่ง',
+    JSON.stringify(need));
+  check('นับจำนวนที่แปลงได้', normalizeThaiPua('บทที' + P(0xf70a) + ' เป' + P(0xf712) + 'น').replaced === 2);
+}
+
+section('sample-th-pua.pdf (ไฟล์แบบเดียวกับที่ผู้ใช้เจอปัญหา)');
+{
+  const { markdown, stats } = await convertFile(fixture('sample-th-pua.pdf'));
+  const puaLeft = [...markdown].filter((ch) => ch.charCodeAt(0) >= 0xe000 && ch.charCodeAt(0) <= 0xf8ff).length;
+  check('ไม่เหลือกล่องสี่เหลี่ยมในผลลัพธ์', puaLeft === 0, puaLeft + ' ตัว');
+  check('รายงานจำนวนที่แปลงในสถิติ', stats.tiers.pua > 0, JSON.stringify(stats.tiers));
+  check('ข้อความไทยถูกต้องทั้งประโยค',
+    markdown.includes('บทที่ 351 วานรขาวลากดาบ คำพูดของวิญญูชน') &&
+    markdown.includes('พวกเจ้าอาศัยอยู่ใต้ชายคาของคนอื่นก็จงก้มหน้ายอมรับ') &&
+    markdown.includes('อาจารย์ฝึกยุทธ์นั่งอยู่ข้างโต๊ะหิน ถือกระเป๋าใบเล็ก'));
+  check('ไม่เหลือจุดที่ต้องให้ AI แก้', scanIssues(markdown).length === 0,
+    scanIssues(markdown).map((i) => i.text).join(' | '));
+
+  const raw = await convertFile(fixture('sample-th-pua.pdf'), { repairThai: false, cleanThaiSpacing: false });
+  const puaRaw = [...raw.markdown].filter((ch) => ch.charCodeAt(0) >= 0xe000 && ch.charCodeAt(0) <= 0xf8ff).length;
+  check('ถ้าปิดตัวซ่อม จะเห็นกล่องสี่เหลี่ยมเหมือนที่ผู้ใช้เจอ', puaRaw > 20, puaRaw + ' ตัว');
+  check('และตัวสแกนจะรายงานว่าเป็นรหัส Private Use Area',
+    scanIssues(raw.markdown).some((i) => i.reasons.includes('private-use')));
 }
 
 /* ---------------- ทำความสะอาดช่องว่างที่เพี้ยน (ไม่ใช้ AI) ---------------- */

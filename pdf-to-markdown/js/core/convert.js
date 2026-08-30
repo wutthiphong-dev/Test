@@ -124,7 +124,7 @@ export async function convertPdf({ pdfDoc, settings = {}, signal, onProgress, on
   let ocrPages = 0;
   let lowTextPages = 0;
   const ocrCandidates = [];
-  const tierStats = { rule: 0, ocrCandidates: 0, ocrApplied: 0, ocrRejected: 0, ocrOverflow: 0 };
+  const tierStats = { pua: 0, rule: 0, ocrCandidates: 0, ocrApplied: 0, ocrRejected: 0, ocrOverflow: 0 };
   let totalChars = 0;
   let skippedPages = 0;
 
@@ -169,11 +169,12 @@ export async function convertPdf({ pdfDoc, settings = {}, signal, onProgress, on
       }
     }
 
-    const { lines, width, height } = pageToLines(textContent, viewport, {
+    const { lines, width, height, puaFixed } = pageToLines(textContent, viewport, {
       fontInfo: (name) => fontCache.get(name) || null,
       repairThai: cfg.repairThai,
     });
 
+    if (puaFixed) tierStats.pua += puaFixed;
     if (lines.length > cfg.pageLineWarnThreshold) {
       log('warn', `หน้า ${n}: มีบรรทัดมากผิดปกติ (${lines.length} บรรทัด) หน้านี้อาจทำให้ช้า`);
     }
@@ -296,6 +297,9 @@ export async function convertPdf({ pdfDoc, settings = {}, signal, onProgress, on
 
   checkSignal(signal);
   tierStats.ocrCandidates = ocrCandidates.length;
+  if (tierStats.pua) {
+    log('ok', `แปลงรหัสฟอนต์ไทย (Private Use Area) กลับเป็นอักขระมาตรฐาน ${tierStats.pua.toLocaleString('th-TH')} ตัว`);
+  }
   log('info', `สกัดข้อความครบ ${pages.length}/${total} หน้า ใน ${((now() - startedAt) / 1000).toFixed(1)} วินาที` +
     (skippedPages ? ` (ข้าม ${skippedPages} หน้า)` : ''));
 

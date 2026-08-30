@@ -11,7 +11,7 @@
  * โมดูลนี้ไม่พึ่ง DOM จึงเทสต์ด้วย Node ได้
  */
 
-import { isSuspiciousSpace, isThaiMark, THAI_MARKS } from './thai.js';
+import { isSuspiciousSpace, isThaiMark, THAI_MARKS, isPrivateUse } from './thai.js';
 
 const THAI = '฀-๿';
 const THAI_RE = new RegExp('[' + THAI + ']');
@@ -42,9 +42,10 @@ export const REASON_LABELS = {
   'dropped-vowel': 'พยัญชนะเดี่ยวไม่มีสระ อาจมีสระหายไป',
   'space-in-word': 'มีช่องว่างแทรกกลางคำ',
   'ocr-uncertain': 'OCR อ่านแล้วแต่ผลยังไม่น่าเชื่อถือพอ (Tier 3 ส่งต่อมาให้ AI)',
+  'private-use': 'มีรหัส Private Use Area ของฟอนต์ที่ยังไม่รู้จัก',
 };
 
-const HIGH = new Set(['strange-char', 'latin-in-thai', 'replacement-char', 'double-tone', 'orphan-mark']);
+const HIGH = new Set(['strange-char', 'latin-in-thai', 'replacement-char', 'double-tone', 'orphan-mark', 'private-use']);
 
 /** ตัดย่อหน้า (คั่นด้วยบรรทัดว่าง) พร้อมตำแหน่งเริ่มต้นในข้อความเดิม */
 function paragraphRanges(text) {
@@ -76,6 +77,11 @@ function findDamagedPositions(paragraph) {
 
     if (ch === '�') {
       add(i, 'replacement-char');
+      continue;
+    }
+    // รหัส Private Use Area ที่ไม่มีในตารางแปลง (ฟอนต์นอกตระกูลที่รู้จัก)
+    if (isPrivateUse(ch)) {
+      add(i, 'private-use');
       continue;
     }
     // อักขระนอกชุดที่ยอมรับ และอยู่ติดกับอักษรไทย

@@ -10,7 +10,8 @@
     "test:engine": "node test/run-tests.mjs",
     "test:api": "node test/api-test.mjs",
     "mock:gemini": "node test/mock-gemini.mjs 8790",
-    "fixtures": "node test/make-fixtures.js"
+    "fixtures": "node test/make-fixtures.js",
+    "fix-markdown": "node tools/fix-markdown.mjs"
   },
   "engines": {
     "node": ">=18"

@@ -12,6 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const BASE = process.argv[2] || 'http://127.0.0.1:8080/';
 const MOCK = process.argv[3] || 'http://127.0.0.1:8792';
 const DROPPED = path.join(here, 'fixtures', 'sample-th-dropped.pdf');
+const PUA = path.join(here, 'fixtures', 'sample-th-pua.pdf');
 const SPACED = path.join(here, 'fixtures', 'sample-th-spaced.pdf');
 const TEST_KEY = 'AIzaSyTIER-TEST-abcdefghijklmn';
 
@@ -52,6 +53,30 @@ await page.evaluate(() => { document.getElementById('settings-panel').open = tru
 await page.fill('#ai-key-input', TEST_KEY);
 await page.click('#ai-key-save');
 await page.waitForFunction(() => document.getElementById('ai-status-badge').textContent.includes('ตั้งค่าคีย์แล้ว'), null, { timeout: 15000 });
+
+/* ---------------- รหัสฟอนต์ไทย (กล่องสี่เหลี่ยม) ---------------- */
+console.log('ไฟล์ที่ ToUnicode ชี้ไปที่ Private Use Area (อาการ “กล่องสี่เหลี่ยม”)');
+await page.setInputFiles('#file-input', [PUA]);
+await page.click('#start-btn');
+await waitDone();
+await page.locator('.file-item').first().getByText('ดู / แก้ไข').click();
+await page.waitForSelector('#preview-overlay:not(.hidden)');
+const puaMd = await page.inputValue('#preview-editor');
+check('ไม่เหลือกล่องสี่เหลี่ยมในผลลัพธ์',
+  ![...puaMd].some((ch) => ch.charCodeAt(0) >= 0xe000 && ch.charCodeAt(0) <= 0xf8ff));
+check('ข้อความไทยถูกต้องทั้งประโยค',
+  puaMd.includes('บทที่ 351 วานรขาวลากดาบ คำพูดของวิญญูชน') &&
+  puaMd.includes('อาจารย์ฝึกยุทธ์นั่งอยู่ข้างโต๊ะหิน ถือกระเป๋าใบเล็ก'),
+  puaMd.split('\n')[0]);
+await page.click('.tab[data-tab="ai"]');
+await page.waitForSelector('#preview-ai:not(.hidden)');
+await waitScan();
+check('ไม่ต้องใช้ OCR หรือ AI เลยสำหรับไฟล์แบบนี้', (await page.locator('.ai-issue').count()) === 0);
+await page.click('#preview-close');
+await page.evaluate(() => { document.getElementById('log-panel').open = true; });
+check('log รายงานจำนวนรหัสฟอนต์ที่แปลง',
+  /แปลงรหัสฟอนต์ไทย \(Private Use Area\) กลับเป็นอักขระมาตรฐาน [\d,]+ ตัว/.test(await page.textContent('#log-body')));
+await page.click('#clear-btn');
 
 /* ---------------- Tier 1-3 ทำงานระหว่างแปลง ---------------- */
 console.log('แปลงไฟล์ที่มีตัวอักษรตกหล่นและ □ (Tier 1-3)');

@@ -4,7 +4,7 @@
  * โมดูลนี้ตั้งใจให้ไม่พึ่ง DOM เลย เพื่อให้เรียกใช้ได้ทั้งในเบราว์เซอร์และใน Node (สำหรับเทสต์)
  */
 
-import { repairThai } from './thai.js';
+import { repairThai, repairThaiTracked } from './thai.js';
 
 /** ช่วงอักขระภาษาไทย */
 const THAI = /[฀-๿]/;
@@ -83,12 +83,13 @@ export function pageToLines(textContent, viewport, options = {}) {
   if (current) groups.push(current);
 
   const repair = options.repairThai !== false;
-  const lines = groups.map((g) => buildLine(g.items, repair)).filter((l) => l && l.text);
-  return { lines, width: viewport.width, height: viewport.height };
+  const counters = { puaFixed: 0 };
+  const lines = groups.map((g) => buildLine(g.items, repair, counters)).filter((l) => l && l.text);
+  return { lines, width: viewport.width, height: viewport.height, puaFixed: counters.puaFixed };
 }
 
 /** ประกอบ items ในบรรทัดเดียวกันเป็นข้อความ + แบ่ง "ช่อง" ตามช่องว่างกว้าง ๆ (ใช้เดาตาราง) */
-function buildLine(all, repair) {
+function buildLine(all, repair, counters) {
   all.sort((a, b) => a.x0 - b.x0);
   const items = all.filter((i) => !i.blank);
   if (!items.length) return null;
@@ -139,7 +140,13 @@ function buildLine(all, repair) {
   const endsWithSpace = !!lastRaw && (lastRaw.blank || /\s$/.test(lastRaw.text));
   for (const s of segments) {
     s.text = s.text.replace(/\s+/g, ' ').trim();
-    if (repair) s.text = repairThai(s.text);
+    if (repair) {
+      // แปลงรหัส PUA ของฟอนต์ไทยกลับเป็นอักขระมาตรฐาน พร้อมจำตำแหน่งที่ยังขาดสระบน
+      const fixed = repairThaiTracked(s.text);
+      s.text = fixed.text;
+      if (fixed.needVowel.length) s.puaVowelSpots = fixed.needVowel;
+      if (counters && fixed.replaced) counters.puaFixed += fixed.replaced;
+    }
   }
   const kept = segments.filter((s) => s.text.length);
   if (!kept.length) return null;
