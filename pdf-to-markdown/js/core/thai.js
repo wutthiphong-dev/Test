@@ -89,11 +89,12 @@ export function repairThai(text) {
  * @returns {{text:string, collapsed:number}} collapsed = จำนวนช่วงที่ถูกยุบ
  */
 export function collapseSpacedThaiRun(line, minRun = 3) {
-  if (line.indexOf(' ') === -1 || !THAI_RE.test(line)) return { text: line, collapsed: 0 };
+  if (line.indexOf(' ') === -1 || !THAI_RE.test(line)) return { text: line, collapsed: 0, samples: [] };
 
   // split ด้วยช่องว่างเดี่ยว: ช่องว่างซ้อน 2 ตัวจะกลายเป็น token ว่าง ซึ่งตัดช่วงให้เองอยู่แล้ว
   const parts = line.split(' ');
   const out = [];
+  const samples = [];
   let collapsed = 0;
   let i = 0;
 
@@ -107,7 +108,9 @@ export function collapseSpacedThaiRun(line, minRun = 3) {
     while (j < parts.length && isSingleThaiCluster(parts[j])) j += 1;
     const runLength = j - i;
     if (runLength >= minRun) {
-      out.push(parts.slice(i, j).join(''));
+      const joined = parts.slice(i, j).join('');
+      out.push(joined);
+      samples.push({ from: parts.slice(i, j).join(' '), to: joined });
       collapsed += 1;
     } else {
       for (let k = i; k < j; k++) out.push(parts[k]);
@@ -115,7 +118,7 @@ export function collapseSpacedThaiRun(line, minRun = 3) {
     i = j;
   }
 
-  return { text: out.join(' '), collapsed };
+  return { text: out.join(' '), collapsed, samples };
 }
 
 /** token นี้เป็น "อักษรไทยตัวเดียว + สระ/วรรณยุกต์ที่เกาะอยู่" หรือไม่ */
@@ -155,6 +158,22 @@ export function isSuspiciousSpace(text, index) {
 }
 
 /**
+ * ลบช่องว่างที่คั่นระหว่างอักษรไทยสองตัวออกทั้งหมด
+ *
+ * ใช้เฉพาะตอนนำผล OCR มาแทนที่ข้อความเดิมที่ "ไม่มีช่องว่างอยู่เลย" เท่านั้น
+ * (เรารู้จากข้อความเดิมว่าช่วงนี้ไม่ควรมีช่องว่าง จึงตัดสินใจได้อย่างปลอดภัย)
+ */
+export function stripSpacesBetweenThai(text) {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if ((ch === ' ' || ch === '\t') && THAI_RE.test(text[i - 1] || '') && THAI_RE.test(text[i + 1] || '')) continue;
+    out += ch;
+  }
+  return out;
+}
+
+/**
  * ทำความสะอาดข้อความไทยทั้งก้อน — ใช้หลังแปลง PDF เสร็จ ก่อนสแกนหาจุดที่ต้องพึ่ง AI
  *
  * @param {string} text ข้อความ Markdown
@@ -166,7 +185,11 @@ export function cleanupThaiText(text, options = {}) {
     return { text, changed: false, stats: { total: 0 } };
   }
   const minRun = options.minRun || 3;
-  const stats = { collapsedRuns: 0, markSpace: 0, saraAm: 0, trailingVowel: 0, leadingVowel: 0, shape: 0, total: 0 };
+  const maxSamples = options.maxSamples ?? 300;
+  const stats = { collapsedRuns: 0, markSpace: 0, saraAm: 0, trailingVowel: 0, leadingVowel: 0, shape: 0, total: 0, samples: [] };
+  const sample = (from, to, rule) => {
+    if (stats.samples.length < maxSamples && from !== to) stats.samples.push({ from, to, rule });
+  };
 
   const lines = text.split('\n');
   const cleanedLines = lines.map((line) => {
@@ -175,6 +198,7 @@ export function cleanupThaiText(text, options = {}) {
 
     // 1) ยุบตัวอักษรที่ถูกเว้นวรรคทีละตัวก่อน (ต้องทำก่อนกฎอื่น ไม่งั้นช่วงจะถูกหั่นขาด)
     const collapsedResult = collapseSpacedThaiRun(out, minRun);
+    for (const item of collapsedResult.samples || []) sample(item.from, item.to, 'collapse');
     out = collapsedResult.text;
     stats.collapsedRuns += collapsedResult.collapsed;
 
@@ -185,12 +209,21 @@ export function cleanupThaiText(text, options = {}) {
         count += 1;
         // ใช้ replace แบบ callback เพื่อ "นับ" ได้ จึงต้องประกอบผลลัพธ์เอง
         const groups = args.slice(1, args.length - 2);
-        return to.replace(/\$(\d)/g, (_, n) => groups[Number(n) - 1] ?? '');
+        const replaced = to.replace(/\$(\d)/g, (_, n) => groups[Number(n) - 1] ?? '');
+        sample(args[0], replaced, name);
+        return replaced;
       });
       stats[name] += count;
     }
 
-    // 3) ซ่อมรูปสระ/วรรณยุกต์ที่อาจเกิดขึ้นหลังลบช่องว่าง (เช่น "ท ํา" -> "ทํา" -> "ทำ")
+    // 3) ยุบอีกรอบ — หลังลบช่องว่างกลางคำแล้ว ตัวอักษรที่เคยติดสระอาจกลายเป็น cluster เดี่ยว
+    //    (เจอบ่อยกับผลลัพธ์ OCR ภาษาไทยที่เว้นวรรคทุกตัวอักษร: "จ ั ง ต ร ว จ" -> "จังตรวจ")
+    const secondPass = collapseSpacedThaiRun(out, minRun);
+    for (const item of secondPass.samples || []) sample(item.from, item.to, 'collapse');
+    out = secondPass.text;
+    stats.collapsedRuns += secondPass.collapsed;
+
+    // 4) ซ่อมรูปสระ/วรรณยุกต์ที่อาจเกิดขึ้นหลังลบช่องว่าง (เช่น "ท ํา" -> "ทํา" -> "ทำ")
     const repaired = repairThai(out);
     if (repaired !== out) stats.shape += 1;
     out = repaired;

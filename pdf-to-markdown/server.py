@@ -179,7 +179,7 @@ def extract_api_error(body):
         return (body or '').strip()[:300] or None
 
 
-def generate_content(model, system_instruction, user_text, config, max_tokens=256):
+def generate_content(model, system_instruction, user_text, config, max_tokens=256, schema=None):
     payload = {
         'systemInstruction': {'parts': [{'text': system_instruction}]},
         'contents': [{'role': 'user', 'parts': [{'text': user_text}]}],
@@ -187,9 +187,11 @@ def generate_content(model, system_instruction, user_text, config, max_tokens=25
             'temperature': 0,
             'candidateCount': 1,
             'maxOutputTokens': max_tokens,
-            'responseMimeType': 'text/plain',
+            'responseMimeType': 'application/json' if schema else 'text/plain',
         },
     }
+    if schema:
+        payload['generationConfig']['responseSchema'] = schema
     # โมเดลตระกูล 2.5 ขึ้นไปคิดก่อนตอบได้ ปิดไว้เพื่อความเร็วและประหยัด
     thinking = {'thinkingConfig': {'thinkingBudget': 0}}
     payload['generationConfig'].update(thinking)
@@ -227,6 +229,52 @@ def generate_content(model, system_instruction, user_text, config, max_tokens=25
             'totalTokens': usage.get('totalTokenCount'),
         },
     }
+
+
+BATCH_SCHEMA = {
+    'type': 'ARRAY',
+    'items': {
+        'type': 'OBJECT',
+        'properties': {
+            'id': {'type': 'STRING'},
+            'fixed_text': {'type': 'STRING'},
+        },
+        'required': ['id', 'fixed_text'],
+    },
+}
+
+
+def trim_context(context, spot, limit=600):
+    """ตัดบริบทให้สั้นลงรอบ ๆ จุดที่ต้องแก้ (ประหยัดโทเคนตอนส่งเป็นชุด)"""
+    if len(context) <= limit:
+        return context
+    pos = context.find(spot)
+    if pos < 0:
+        return context[:limit]
+    half = limit // 2
+    start = max(0, pos - half)
+    end = min(len(context), pos + len(spot) + half)
+    prefix = '…' if start > 0 else ''
+    suffix = '…' if end < len(context) else ''
+    return prefix + context[start:end] + suffix
+
+
+def build_batch_prompt(items):
+    quote = '"' * 3
+    parts = [
+        'ด้านล่างคือช่วงข้อความที่เสียหายหลายจุด แต่ละจุดมี id กำกับ',
+        'ให้แก้ทีละจุดโดยใช้ย่อหน้าที่ให้มาเป็นบริบท แล้วตอบกลับเป็น JSON array',
+        'ที่มีสมาชิกละหนึ่งจุด รูปแบบ {"id": "<id เดิม>", "fixed_text": "<ข้อความที่แก้แล้ว>"}',
+        'ต้องตอบให้ครบทุก id ที่ให้มา และห้ามใส่ข้อความอื่นนอกเหนือจาก JSON',
+        '',
+    ]
+    for index, item in enumerate(items, start=1):
+        context = trim_context(item.get('context') or item['spot'], item['spot'])
+        parts.append('[%d] id: %s' % (index, item['id']))
+        parts.append('ย่อหน้า: %s%s%s' % (quote, context, quote))
+        parts.append('ช่วงที่ต้องแก้: «%s»' % item['spot'])
+        parts.append('')
+    return '\n'.join(parts)
 
 
 def build_fix_prompt(spot, context):
@@ -379,6 +427,57 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     'model': model,
                     'latencyMs': int((time.time() - started) * 1000),
                     'reply': result['text'].strip()[:120],
+                    'usage': result['usage'],
+                })
+
+            if route == '/api/ai/fix-batch' and method == 'POST':
+                body = self.read_json_body()
+                items = body.get('items') or []
+                if not isinstance(items, list) or not items:
+                    return self.send_json(400, {'error': 'ไม่ได้ส่งรายการที่ต้องแก้มา'})
+                if len(items) > 60:
+                    return self.send_json(400, {'error': 'ส่งได้ครั้งละไม่เกิน 60 จุด'})
+                clean_items = []
+                for item in items:
+                    spot = (item.get('spot') or '').strip()
+                    if not spot or len(spot) > 400:
+                        continue
+                    clean_items.append({
+                        'id': str(item.get('id') or ('item-%d' % len(clean_items))),
+                        'spot': spot,
+                        'context': (item.get('context') or '').strip()[:4000],
+                    })
+                if not clean_items:
+                    return self.send_json(400, {'error': 'ไม่มีรายการที่ใช้งานได้'})
+
+                config = get_config()
+                model = (body.get('model') or '').strip() or config['model']
+                started = time.time()
+                result = generate_content(
+                    model,
+                    SYSTEM_INSTRUCTION,
+                    build_batch_prompt(clean_items),
+                    config,
+                    max_tokens=min(8192, 220 * len(clean_items) + 256),
+                    schema=BATCH_SCHEMA,
+                )
+                try:
+                    parsed = json.loads(result['text'])
+                except ValueError:
+                    return self.send_json(502, {'error': 'Gemini ตอบกลับมาไม่ใช่ JSON ที่อ่านได้'})
+                if not isinstance(parsed, list):
+                    return self.send_json(502, {'error': 'Gemini ตอบกลับมาไม่ใช่รายการ'})
+                results = [
+                    {'id': str(row.get('id')), 'text': row.get('fixed_text')}
+                    for row in parsed
+                    if isinstance(row, dict) and row.get('id') is not None
+                ]
+                return self.send_json(200, {
+                    'results': results,
+                    'model': model,
+                    'requested': len(clean_items),
+                    'attempts': result['attempts'],
+                    'latencyMs': int((time.time() - started) * 1000),
                     'usage': result['usage'],
                 })
 

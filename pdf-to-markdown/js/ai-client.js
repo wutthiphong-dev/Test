@@ -45,6 +45,7 @@ export class AiClient {
    */
   constructor(options = {}) {
     this.concurrency = options.concurrency || 3;
+    this.batchSize = options.batchSize || 25;
     this.onLog = options.onLog || (() => {});
     this.cache = new Map();   // spot -> ข้อความที่แก้แล้ว
     this.inflight = new Map(); // spot -> promise (กันยิงซ้ำจุดเดียวกันพร้อมกัน)
@@ -155,6 +156,55 @@ export class AiClient {
       return { text, cached: false, ...(this.lastMeta || {}) };
     } finally {
       this.inflight.delete(spot);
+    }
+  }
+
+  /**
+   * ขอให้ AI แก้หลายจุดในคำขอเดียว (ประหยัดโทเคนกว่าเรียกทีละจุดมาก)
+   *
+   * @param {Array<{id:string, spot:string, context:string}>} items
+   * @returns {Promise<Map<string, {text:string, cached:boolean}>>} map จาก id -> ผลลัพธ์
+   */
+  async fixBatch(items, options = {}) {
+    const out = new Map();
+    const need = [];
+    for (const item of items) {
+      if (this.cache.has(item.spot)) out.set(item.id, { text: this.cache.get(item.spot), cached: true });
+      else need.push(item);
+    }
+    if (!need.length) return out;
+
+    await this.acquire();
+    try {
+      let attempt = 0;
+      for (;;) {
+        attempt += 1;
+        try {
+          const res = await request('/api/ai/fix-batch', {
+            method: 'POST',
+            body: {
+              items: need.map((i) => ({ id: i.id, spot: i.spot, context: i.context })),
+              model: options.model || undefined,
+            },
+          });
+          this.calls += 1;
+          this.lastMeta = { latencyMs: res.latencyMs, attempts: res.attempts, usage: res.usage, model: res.model };
+          const byId = new Map((res.results || []).map((r) => [String(r.id), r.text]));
+          for (const item of need) {
+            const text = byId.get(String(item.id));
+            if (typeof text === 'string') out.set(item.id, { text, cached: false });
+          }
+          return out;
+        } catch (err) {
+          const canRetry = err.status === 429 || err.status === 503 || err.status === 504;
+          if (!canRetry || attempt >= 2) throw err;
+          const wait = (err.retryAfter ? err.retryAfter * 1000 : 4000) + Math.random() * 500;
+          this.onLog('warn', 'โดนจำกัดอัตราการเรียก (429) รออีก ' + Math.round(wait / 1000) + ' วินาทีแล้วลองใหม่');
+          await new Promise((r) => setTimeout(r, wait));
+        }
+      }
+    } finally {
+      this.release();
     }
   }
 

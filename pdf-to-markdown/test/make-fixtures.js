@@ -421,6 +421,74 @@ async function makeThaiSpaced() {
   fs.writeFileSync(path.join(OUT, 'sample-th-spaced.pdf'), await doc.save());
 }
 
+/* ---------- เอกสารที่ "ตัวอักษรตกหล่นแบบเงียบ" และมี □ (สำหรับ Tier 2/3) ---------- */
+/*
+ * จำลอง PDF แบบ "ภาพ + ชั้นข้อความที่มองไม่เห็น" ซึ่งเป็นโครงสร้างเดียวกับไฟล์สแกนที่ผ่าน OCR มา
+ *   • ภาพ (dropped-page.png) คือหน้าที่มองเห็นจริง — ตัวอักษรครบทุกตัว OCR อ่านได้
+ *   • ชั้นข้อความ (opacity 0) คือสิ่งที่สกัดออกมาได้ — จงใจให้บางตัวอักษรหายไป
+ * ผลคือช่วงข้อความหนึ่ง ๆ "กว้างกว่าจำนวนตัวอักษรที่สกัดได้" ซึ่งเป็นสัญญาณที่ Tier 2 ใช้จับ
+ * และมีอีกบรรทัดที่ตัวอักษรกลายเป็น □ สำหรับทดสอบอีกทางหนึ่ง
+ */
+async function makeDroppedGlyphs() {
+  const regularPath = firstExisting(THAI_FONT_CANDIDATES);
+  const boldPath = firstExisting(THAI_FONT_BOLD_CANDIDATES) || regularPath;
+  const imagePath = path.join(OUT, 'dropped-page.png');
+  if (!regularPath || !fs.existsSync(imagePath)) {
+    console.warn('ข้ามไฟล์ตัวอย่างตัวอักษรตกหล่น: ต้องมีฟอนต์ไทยและไฟล์ dropped-page.png');
+    return;
+  }
+  const { PDFDocument } = require('pdf-lib');
+  const fontkit = require('@pdf-lib/fontkit');
+
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const font = await doc.embedFont(fs.readFileSync(regularPath), { subset: false });
+  const bold = await doc.embedFont(fs.readFileSync(boldPath), { subset: false });
+  const png = await doc.embedPng(fs.readFileSync(imagePath));
+
+  const W = 595.28;
+  const H = 841.89;
+  const SCALE = W / 1240; // ภาพถูกเรนเดอร์ที่ความกว้าง 1240 px
+  const page = doc.addPage([W, H]);
+  page.drawImage(png, { x: 0, y: 0, width: W, height: H });
+
+  const drawn = [];
+  /** วาดชั้นข้อความที่มองไม่เห็นทับตำแหน่งเดิมของภาพ */
+  const layer = (topPx, sizePx, parts, useBold = false) => {
+    const size = sizePx * SCALE;
+    const baselinePx = topPx + sizePx * 0.8;
+    const y = H - baselinePx * SCALE;
+    const usedFont = useBold ? bold : font;
+    let x = 100 * SCALE;
+    for (const part of parts) {
+      if (part.gap) {
+        // เว้นระยะไว้เท่ากับความกว้างของตัวอักษรที่ "หายไป" (ตัวอักษรยังอยู่ในภาพ)
+        x += usedFont.widthOfTextAtSize(part.gap, size);
+        continue;
+      }
+      drawn.push(part.text);
+      page.drawText(part.text, { x, y, size, font: usedFont, opacity: 0 });
+      x += usedFont.widthOfTextAtSize(part.text, size);
+    }
+  };
+
+  // บรรทัดปกติ (ไม่มีปัญหา)
+  layer(180, 46, [{ text: 'รายงานตรวจนับสินค้าประจำเดือน' }], true);
+  layer(300, 36, [{ text: 'The total price is 1250 baht per item.' }]);
+  // ตัวอักษร "ri" ในคำว่า printer หายไปเงียบ ๆ (ภาพยังมีครบ)
+  layer(380, 36, [{ text: 'The p' }, { gap: 'ri' }, { text: 'nter is ready for the next report.' }]);
+  layer(460, 36, [{ text: 'ราคาสินค้ารวมทั้งหมดคือหนึ่งพันบาท' }]);
+  // "กลุ่ม" -> "ุ่ม" (ก และ ล หายไป)
+  layer(540, 36, [{ text: 'ยอดคงเหลือของสินค้า' }, { gap: 'กล' }, { text: 'ุ่มนี้ยังไม่ครบ' }]);
+  // ตัวอักษรกลายเป็น □
+  layer(620, 36, [{ text: 'พนักงานคลังตรวจนับ□ินค้าทุก□ัปดาห์' }]);
+  layer(700, 36, [{ text: 'บรรทัดสุดท้ายนี้ถูกต้องทุกตัวอักษร' }]);
+
+  fixToUnicode(font, drawn);
+  fixToUnicode(bold, drawn);
+  fs.writeFileSync(path.join(OUT, 'sample-th-dropped.pdf'), await doc.save());
+}
+
 /* ---------- ไฟล์เสีย (ตัดกลางไฟล์) สำหรับทดสอบว่าคิวไม่หยุดทั้งหมด ---------- */
 function makeBroken() {
   const src = fs.readFileSync(path.join(OUT, 'sample-en.pdf'));
@@ -488,6 +556,7 @@ async function makeHuge() {
   await makeThai();
   await makeThai({ fixEncoding: false, out: 'sample-th-broken.pdf' });
   await makeThaiSpaced();
+  await makeDroppedGlyphs();
   await makeScanned();
   makeBroken();
   if (process.argv.includes('--large')) await makeLarge();

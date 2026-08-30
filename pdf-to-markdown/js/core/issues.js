@@ -41,6 +41,7 @@ export const REASON_LABELS = {
   'double-tone': 'มีวรรณยุกต์ซ้อนกันสองตัว',
   'dropped-vowel': 'พยัญชนะเดี่ยวไม่มีสระ อาจมีสระหายไป',
   'space-in-word': 'มีช่องว่างแทรกกลางคำ',
+  'ocr-uncertain': 'OCR อ่านแล้วแต่ผลยังไม่น่าเชื่อถือพอ (Tier 3 ส่งต่อมาให้ AI)',
 };
 
 const HIGH = new Set(['strange-char', 'latin-in-thai', 'replacement-char', 'double-tone', 'orphan-mark']);
@@ -273,6 +274,63 @@ function lineNumberAt(starts, index) {
     else hi = mid - 1;
   }
   return lo + 1;
+}
+
+/**
+ * สร้าง "จุดที่ต้องให้ AI ช่วย" จากช่วงข้อความที่ Tier 3 (OCR) ตรวจแล้วแต่ยังใช้ผลไม่ได้
+ *
+ * @param {string} text ข้อความ Markdown ปัจจุบัน
+ * @param {Array<{from:string, reason?:string}>} entries
+ * @param {{existing?:Array}} [options]
+ */
+export function issuesForTexts(text, entries, options = {}) {
+  const existing = options.existing || [];
+  const lineStarts = buildLineStarts(text);
+  const out = [];
+  const used = [];
+
+  const overlaps = (start, end) =>
+    existing.some((i) => start < i.index + i.length && end > i.index) ||
+    used.some(([a, b]) => start < b && end > a);
+
+  for (const entry of entries || []) {
+    const needle = (entry.from || '').trim();
+    if (needle.length < 3) continue;
+    let index = -1;
+    let searchFrom = 0;
+    // หาตำแหน่งแรกที่ยังไม่ถูกจองไว้
+    for (;;) {
+      const found = text.indexOf(needle, searchFrom);
+      if (found === -1) break;
+      if (!overlaps(found, found + needle.length)) {
+        index = found;
+        break;
+      }
+      searchFrom = found + 1;
+    }
+    if (index === -1) continue;
+    used.push([index, index + needle.length]);
+
+    // หาย่อหน้าที่ล้อมรอบไว้เป็นบริบทให้ AI
+    let pStart = text.lastIndexOf('\n\n', index);
+    pStart = pStart === -1 ? 0 : pStart + 2;
+    let pEnd = text.indexOf('\n\n', index);
+    if (pEnd === -1) pEnd = text.length;
+
+    out.push({
+      id: 'issue-ocr-' + index + '-' + needle.length,
+      index,
+      length: needle.length,
+      text: needle,
+      context: text.slice(pStart, pEnd),
+      contextIndex: pStart,
+      spotInContext: index - pStart,
+      reasons: [entry.reason || 'ocr-uncertain'],
+      severity: 'medium',
+      line: lineNumberAt(lineStarts, index),
+    });
+  }
+  return out;
 }
 
 /** สรุปจำนวนจุด และจำนวนข้อความไม่ซ้ำ (= จำนวนครั้งที่ต้องเรียก AI จริง) */

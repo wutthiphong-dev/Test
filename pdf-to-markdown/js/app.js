@@ -73,6 +73,9 @@ const SETTING_IDS = [
   'removeHeaderFooter', 'removePageNumbers', 'detectTables', 'mergeParagraphs',
   'repairThai', 'cleanThaiSpacing', 'detectBold', 'extractImages', 'pageMarkers', 'verboseLog',
   'headingSensitivity', 'concurrency', 'ocr', 'ocrMode', 'ocrLang',
+  // ลำดับขั้นการซ่อมข้อความ (Tier 2/3) และขนาดชุดของ Tier 4
+  'detectMissingGlyphs', 'widthTolerance', 'ocrRegions', 'ocrConfidence',
+  'ocrRegionConcurrency', 'maxOcrRegions', 'aiBatchSize',
 ];
 
 function readSettings() {
@@ -178,6 +181,10 @@ function addFiles(fileList) {
       images: [],
       stats: null,
       issueCount: 0,
+      tiers: null,
+      ocrFixes: [],
+      ruleFixes: [],
+      pendingRegions: [],
       error: null,
       cancel: null,
       imageUrls: new Map(),
@@ -252,10 +259,25 @@ function renderJob(job) {
       im.textContent = 'รูปภาพ ' + job.images.length + ' ไฟล์';
       meta.appendChild(im);
     }
+    const tiers = job.tiers;
+    if (tiers && (tiers.rule || tiers.ocrApplied)) {
+      if (tiers.rule) {
+        const t1 = document.createElement('span');
+        t1.className = 'badge badge-ok';
+        t1.textContent = 'กฎภาษาไทย ' + tiers.rule + ' จุด';
+        meta.appendChild(t1);
+      }
+      if (tiers.ocrApplied) {
+        const t3 = document.createElement('span');
+        t3.className = 'badge badge-ocr';
+        t3.textContent = 'OCR ' + tiers.ocrApplied + ' จุด';
+        meta.appendChild(t3);
+      }
+    }
     if (job.issueCount) {
       const iss = document.createElement('span');
       iss.className = 'badge badge-warn';
-      iss.textContent = 'ข้อความน่าสงสัย ' + job.issueCount + ' จุด';
+      iss.textContent = 'เหลือให้ AI ' + job.issueCount + ' จุด';
       meta.appendChild(iss);
     }
   }
@@ -395,6 +417,13 @@ function convertInWorker(job, settings, onProgress, onLog) {
       mergeParagraphs: settings.mergeParagraphs,
       repairThai: settings.repairThai,
       cleanThaiSpacing: settings.cleanThaiSpacing,
+      detectMissingGlyphs: settings.detectMissingGlyphs,
+      widthTolerance: Number(settings.widthTolerance) || 0.18,
+      ocrRegions: settings.ocrRegions,
+      ocrConfidence: Number(settings.ocrConfidence) || 70,
+      ocrRegionConcurrency: Number(settings.ocrRegionConcurrency) || 2,
+      maxOcrRegions: Number(settings.maxOcrRegions) || 80,
+      ocrLang: settings.ocrLang,
       detectBold: settings.detectBold,
       extractImages: settings.extractImages,
       pageMarkers: settings.pageMarkers,
@@ -449,6 +478,9 @@ async function convertOnMainThread(job, settings, onProgress, onLog) {
         mergeParagraphs: settings.mergeParagraphs,
         repairThai: settings.repairThai,
         cleanThaiSpacing: settings.cleanThaiSpacing,
+        detectMissingGlyphs: settings.detectMissingGlyphs,
+        widthTolerance: Number(settings.widthTolerance) || 0.18,
+        ocrRegions: false, // โหมด OCR ทั้งหน้าอยู่แล้ว ไม่ต้อง OCR ซ้ำเป็นจุด ๆ
         detectBold: settings.detectBold,
         extractImages: settings.extractImages,
         pageMarkers: settings.pageMarkers,
@@ -514,6 +546,10 @@ async function runJob(job, settings) {
     job.stats = result.stats;
     job.images = result.images || [];
     job.issueCount = result.issueCount || 0;
+    job.tiers = (result.stats && result.stats.tiers) || null;
+    job.ocrFixes = (result.stats && result.stats.ocrFixes) || [];
+    job.ruleFixes = (result.stats && result.stats.ruleFixes) || [];
+    job.pendingRegions = result.pendingRegions || [];
     job.status = 'done';
     job.progress = 1;
     job.pageInfo = result.stats.pages + ' หน้า';
@@ -529,8 +565,16 @@ async function runJob(job, settings) {
     if (result.stats.headerFooterPatterns && result.stats.headerFooterPatterns.length) {
       log('info', job.file.name + ': ตัดข้อความซ้ำทุกหน้า — ' + result.stats.headerFooterPatterns.map((p) => '“' + p + '”').join(', '));
     }
+    const tiers = job.tiers || {};
+    log(
+      'ok',
+      job.file.name + ': สรุปการซ่อมข้อความ — แก้ด้วยกฎภาษาไทย ' + (tiers.rule || 0) + ' จุด • ' +
+        'แก้ด้วย OCR ' + (tiers.ocrApplied || 0) + ' จุด' +
+        (tiers.ocrRejected ? ' (OCR ไม่ผ่านเกณฑ์ ' + tiers.ocrRejected + ' จุด)' : '') +
+        ' • เหลือให้ AI ช่วย ' + job.issueCount + ' จุด'
+    );
     if (job.issueCount) {
-      log('warn', job.file.name + ': ยังเหลือข้อความที่อาจเพี้ยน ' + job.issueCount + ' จุด — ใช้แท็บ “ตรวจ & แก้ด้วย AI” ช่วยได้');
+      log('info', job.file.name + ': ใช้แท็บ “ตรวจ & แก้ด้วย AI” เพื่อจัดการจุดที่เหลือได้');
     }
     for (const w of result.warnings.filter((x) => x.type !== 'low-text')) {
       log(w.type === 'page-timeout' ? 'error' : 'warn', job.file.name + ': ' + w.message);
@@ -667,6 +711,8 @@ function showSummary() {
     const low = job.warnings.filter((w) => w.type === 'low-text');
     let text = '✅ ' + job.file.name + ' → ' + job.outName;
     if (job.stats) text += ' (' + job.stats.pages + ' หน้า, ' + job.stats.headingCount + ' หัวข้อ)';
+    const t = job.tiers || {};
+    text += ' • ซ่อมข้อความ: กฎภาษาไทย ' + (t.rule || 0) + ' จุด, OCR ' + (t.ocrApplied || 0) + ' จุด, เหลือให้ AI ' + (job.issueCount || 0) + ' จุด';
     if (low.length) text += ' • เตือน: ' + low.length + ' หน้าสกัดข้อความได้น้อย (หน้า ' + low.slice(0, 6).map((w) => w.page).join(', ') + (low.length > 6 ? ', …' : '') + ')';
     for (const w of warn) text += ' • ' + w.message;
     lines.push(text);
@@ -895,6 +941,12 @@ function initAi() {
       updatePreviewMeta();
     },
   });
+
+  const applyBatchSize = () => {
+    state.aiClient.batchSize = Math.max(1, parseInt($('set-aiBatchSize').value, 10) || 25);
+  };
+  applyBatchSize();
+  $('set-aiBatchSize').addEventListener('change', applyBatchSize);
 
   $('ai-concurrency').addEventListener('change', () => {
     const value = Math.max(1, Math.min(4, parseInt($('ai-concurrency').value, 10) || 3));

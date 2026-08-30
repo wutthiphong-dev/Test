@@ -55,10 +55,59 @@
         <input type="checkbox" id="set-mergeParagraphs" checked>
         <span><b>รวมย่อหน้าที่ถูกตัดบรรทัด</b><small>ต่อบรรทัดที่ถูกตัดกลางประโยคให้เป็นย่อหน้าเดียว</small></span>
       </label>
-      <label class="setting">
-        <input type="checkbox" id="set-cleanThaiSpacing" checked>
-        <span><b>ทำความสะอาดช่องว่างภาษาไทยอัตโนมัติ</b><small>แก้ “ท าไม” → “ทำไม”, “แ ต ก ต่ า ง” → “แตกต่าง” ด้วยกฎ ไม่ต้องใช้ AI</small></span>
-      </label>
+      <div class="setting setting-tiers">
+        <div class="ai-head">
+          <b>🪜 ลำดับขั้นการซ่อมข้อความอัตโนมัติ</b>
+          <small>ทำงานตามลำดับหลังแปลงเสร็จ — วิธีที่แม่นยำและถูกที่สุดก่อน แล้วค่อยเหลือให้ AI เฉพาะที่จำเป็น</small>
+        </div>
+        <label class="tier-row">
+          <input type="checkbox" id="set-cleanThaiSpacing" checked>
+          <span><b>Tier 1 · กฎภาษาไทย</b><small>แก้ “ท าไม” → “ทำไม”, “แ ต ก ต่ า ง” → “แตกต่าง” ด้วยกฎล้วน ๆ ฟรีและแม่นยำที่สุด</small></span>
+        </label>
+        <label class="tier-row">
+          <input type="checkbox" id="set-detectMissingGlyphs" checked>
+          <span><b>Tier 2 · ตรวจตัวอักษรตกหล่นจากความกว้าง</b><small>จับจุดที่ตัวอักษรวาดอยู่บนหน้าแต่สกัดออกมาไม่ได้ (ไม่มีร่องรอยในข้อความ)</small></span>
+        </label>
+        <label class="tier-sub">ความไวในการตรวจ
+          <select id="set-widthTolerance">
+            <option value="0.10">สูง (กว้างเกิน 10%)</option>
+            <option value="0.15">ค่อนข้างสูง (15%)</option>
+            <option value="0.18" selected>ปานกลาง (18%)</option>
+            <option value="0.25">ต่ำ (25%)</option>
+          </select>
+        </label>
+        <label class="tier-row">
+          <input type="checkbox" id="set-ocrRegions" checked>
+          <span><b>Tier 3 · OCR เฉพาะจุด</b><small>เรนเดอร์เฉพาะบริเวณที่สงสัย (และจุดที่มี □) แล้วให้ tesseract.js อ่านซ้ำ — ทำใน Web Worker</small></span>
+        </label>
+        <div class="tier-sub-row">
+          <label class="tier-sub">รับผลเมื่อมั่นใจอย่างน้อย
+            <select id="set-ocrConfidence">
+              <option value="60">60%</option>
+              <option value="70" selected>70%</option>
+              <option value="80">80%</option>
+              <option value="90">90%</option>
+            </select>
+          </label>
+          <label class="tier-sub">ทำพร้อมกัน
+            <select id="set-ocrRegionConcurrency">
+              <option value="1">1</option>
+              <option value="2" selected>2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+            </select>
+          </label>
+          <label class="tier-sub">จำกัดไม่เกิน
+            <select id="set-maxOcrRegions">
+              <option value="40">40 จุด</option>
+              <option value="80" selected>80 จุด</option>
+              <option value="200">200 จุด</option>
+              <option value="500">500 จุด</option>
+            </select>
+          </label>
+        </div>
+        <p class="tier-note">Tier 4 (AI) อยู่ในหัวข้อถัดไป — จะถูกใช้เฉพาะกับจุดที่สามขั้นข้างบนแก้ไม่ได้</p>
+      </div>
       <label class="setting">
         <input type="checkbox" id="set-repairThai" checked>
         <span><b>ซ่อมสระ/วรรณยุกต์ภาษาไทย</b><small>แก้ “จํานวน” → “จำนวน”, “เเละ” → “และ”</small></span>
@@ -133,6 +182,13 @@
             </datalist>
           </label>
           <button id="ai-model-refresh" class="btn btn-sm">โหลดรายชื่อโมเดลจากคีย์นี้</button>
+          <label class="ai-toggle">รวมส่งเป็นชุดละ
+            <select id="set-aiBatchSize">
+              <option value="10">10 จุด</option>
+              <option value="25" selected>25 จุด</option>
+              <option value="40">40 จุด</option>
+            </select>
+          </label>
           <label class="ai-toggle">พร้อมกันสูงสุด
             <select id="ai-concurrency">
               <option value="1">1</option>
@@ -259,6 +315,14 @@
           <div id="ai-bulk" class="ai-bulk hidden">
             <button id="ai-accept-all" class="btn btn-sm">✓ ยอมรับทั้งหมด</button>
             <button id="ai-reject-all" class="btn btn-sm">✕ ปฏิเสธทั้งหมด</button>
+          </div>
+          <div id="ai-tier-summary" class="ai-tier-summary hidden"></div>
+          <div class="tier-legend">
+            <span><i class="tier-dot rule"></i> กฎภาษาไทย (เสร็จแล้ว)</span>
+            <span><i class="tier-dot ocr"></i> OCR (รอตรวจ)</span>
+            <span><i class="tier-dot ai"></i> AI (ยอมรับแล้ว)</span>
+            <span><i class="tier-dot pending"></i> รอ AI แก้</span>
+            <span><i class="tier-dot none"></i> ยังไม่มีใครแก้ได้</span>
           </div>
           <ul id="ai-issue-list" class="ai-issues"></ul>
           <p id="ai-empty" class="ai-empty">กด “สแกนใหม่” เพื่อค้นหาจุดที่อาจเพี้ยนจาก font encoding</p>

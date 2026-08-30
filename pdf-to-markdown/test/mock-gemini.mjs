@@ -79,11 +79,22 @@ const server = http.createServer(async (req, res) => {
     stats.concurrent -= 1;
 
     const text = (payload.contents || []).map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n');
-    const spotMatch = /«([\s\S]*?)»/.exec(text);
+    const wantsJson = ((payload.generationConfig || {}).responseMimeType || '').includes('json');
     let reply;
-    if (spotMatch) reply = repairSpot(spotMatch[1]);
-    else if (/พร้อมใช้งาน/.test(text)) reply = 'พร้อมใช้งาน';
-    else reply = 'ok';
+    if (wantsJson) {
+      // โหมด batch: ดึงคู่ (id, ช่วงข้อความ) ออกมาแล้วตอบเป็น JSON array ตาม schema
+      const rows = [];
+      const re = /id:\s*(\S+)[\s\S]*?«([\s\S]*?)»/g;
+      let m;
+      while ((m = re.exec(text))) rows.push({ id: m[1], fixed_text: repairSpot(m[2]) });
+      stats.batchItems = (stats.batchItems || 0) + rows.length;
+      reply = JSON.stringify(rows);
+    } else {
+      const spotMatch = /«([\s\S]*?)»/.exec(text);
+      if (spotMatch) reply = repairSpot(spotMatch[1]);
+      else if (/พร้อมใช้งาน/.test(text)) reply = 'พร้อมใช้งาน';
+      else reply = 'ok';
+    }
 
     return send(res, 200, {
       candidates: [{ content: { role: 'model', parts: [{ text: reply }] }, finishReason: 'STOP' }],

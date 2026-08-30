@@ -8,7 +8,8 @@
 import { pageToLines, documentStats } from './extract.js';
 import { analyzeRepeatedLines } from './headerfooter.js';
 import { buildMarkdown } from './markdown.js';
-import { cleanupThaiText } from './thai.js';
+import { cleanupThaiText, stripSpacesBetweenThai } from './thai.js';
+import { findMissingGlyphRegions, validateOcrResult } from './anomaly.js';
 
 export const DEFAULT_SETTINGS = {
   headingSensitivity: 'medium',
@@ -25,8 +26,18 @@ export const DEFAULT_SETTINGS = {
   ocr: false,
   ocrMode: 'auto', // 'auto' = เฉพาะหน้าที่สกัดข้อความไม่ได้, 'all' = ทุกหน้า
   scanCharThreshold: 40,
-  // ทำความสะอาดข้อความไทยด้วยกฎหลังแปลงเสร็จ (ยุบตัวอักษรที่ถูกเว้นวรรค ฯลฯ)
+  // ---- ลำดับขั้นการซ่อมข้อความ ----
+  // Tier 1: ทำความสะอาดด้วยกฎภาษาไทย (ยุบตัวอักษรที่ถูกเว้นวรรค ฯลฯ)
   cleanThaiSpacing: true,
+  // Tier 2: ตรวจจับตัวอักษรที่วาดอยู่บนหน้าแต่สกัดออกมาไม่ได้ (จากความกว้างที่ผิดปกติ)
+  detectMissingGlyphs: true,
+  widthTolerance: 0.18,
+  // Tier 3: OCR เฉพาะจุดที่ Tier 2 พบ หรือจุดที่มี □
+  ocrRegions: true,
+  ocrConfidence: 70,
+  ocrRegionConcurrency: 2,
+  maxOcrRegions: 80,
+  ocrRegionScale: 3.5,
   // กันหน้าที่ค้าง: ถ้าหน้าไหนใช้เวลาเกินนี้ให้ข้ามไปพร้อมบันทึก warning
   pageTimeoutMs: 10000,
   // เขียน log ทุกหน้า (ปกติจะเขียนเฉพาะหน้าที่ช้ากว่า slowPageMs)
@@ -112,6 +123,8 @@ export async function convertPdf({ pdfDoc, settings = {}, signal, onProgress, on
   let fontBudget = cfg.detectBold ? cfg.fontDetectPages : 0;
   let ocrPages = 0;
   let lowTextPages = 0;
+  const ocrCandidates = [];
+  const tierStats = { rule: 0, ocrCandidates: 0, ocrApplied: 0, ocrRejected: 0, ocrOverflow: 0 };
   let totalChars = 0;
   let skippedPages = 0;
 
@@ -168,6 +181,20 @@ export async function convertPdf({ pdfDoc, settings = {}, signal, onProgress, on
     const chars = lines.reduce((s, l) => s + l.chars, 0);
     totalChars += chars;
     const model = { pageNumber: n, lines, width, height, chars, images: imagesByPage.get(n) || [] };
+
+    // Tier 2 — หาจุดที่น่าจะมีตัวอักษรตกหล่นแบบเงียบ (ทำก่อนสร้าง Markdown เพราะต้องใช้พิกัดบนหน้า)
+    if (cfg.detectMissingGlyphs) {
+      const regions = findMissingGlyphRegions(model, { widthTolerance: cfg.widthTolerance });
+      for (const region of regions) {
+        // หมายเหตุ: ไม่ข้ามจุดที่กฎภาษาไทยแตะได้ เพราะกฎแค่ "เชื่อมช่องว่าง" ไม่ได้คืนตัวอักษรที่หายไป
+        // (ช่องว่างที่กฎจัดการได้เองมักแคบเกินกว่าจะถูก Tier 2 ตั้งข้อสงสัยอยู่แล้ว)
+        if (ocrCandidates.length >= cfg.maxOcrRegions) {
+          tierStats.ocrOverflow += 1;
+          continue;
+        }
+        ocrCandidates.push(region);
+      }
+    }
 
     const looksScanned = chars < cfg.scanCharThreshold;
     if (looksScanned) {
@@ -268,8 +295,95 @@ export async function convertPdf({ pdfDoc, settings = {}, signal, onProgress, on
   }
 
   checkSignal(signal);
+  tierStats.ocrCandidates = ocrCandidates.length;
   log('info', `สกัดข้อความครบ ${pages.length}/${total} หน้า ใน ${((now() - startedAt) / 1000).toFixed(1)} วินาที` +
     (skippedPages ? ` (ข้าม ${skippedPages} หน้า)` : ''));
+
+  /* ---------------- Tier 3: OCR เฉพาะจุดที่สงสัย ---------------- */
+  const ocrFixes = [];
+  const ocrRejects = [];
+  if (cfg.detectMissingGlyphs && ocrCandidates.length) {
+    log(
+      'info',
+      `Tier 2: พบจุดที่น่าจะมีตัวอักษรตกหล่น ${ocrCandidates.length} จุด` +
+        (tierStats.ocrOverflow ? ` — เกินเพดาน ${cfg.maxOcrRegions} จุด จึงข้ามอีก ${tierStats.ocrOverflow} จุด` : '')
+    );
+  }
+
+  if (cfg.ocrRegions && hooks.ocrRegions && ocrCandidates.length) {
+    onProgress && onProgress({ page: 0, total: ocrCandidates.length, phase: 'tier3' });
+    const ocrStart = now();
+    let results = [];
+    try {
+      results = (await hooks.ocrRegions(ocrCandidates, {
+        pdfDoc,
+        scale: cfg.ocrRegionScale,
+        concurrency: cfg.ocrRegionConcurrency,
+        onProgress: (done) => onProgress && onProgress({ page: done, total: ocrCandidates.length, phase: 'tier3' }),
+        onLog: log,
+        signal,
+      })) || [];
+    } catch (err) {
+      if (isCancelled(err) || (signal && signal.aborted)) throw err;
+      log('error', `Tier 3: OCR เฉพาะจุดล้มเหลว (${err.message})`);
+    }
+    checkSignal(signal);
+
+    const pageMap = new Map(pages.map((p) => [p.pageNumber, p]));
+    // แทนที่จากท้ายไปหน้าในแต่ละช่วง เพื่อไม่ให้ตำแหน่งตัวอักษรเลื่อน
+    const applicable = results
+      .map((r) => ({ ...r, candidate: ocrCandidates[r.index] }))
+      .filter((r) => r.candidate)
+      .sort((a, b) => b.candidate.charStart - a.candidate.charStart);
+
+    for (const result of applicable) {
+      const candidate = result.candidate;
+      // ผล OCR ภาษาไทยมักเว้นวรรคทุกตัวอักษร จึงต้องผ่านกฎ Tier 1 ก่อนเสมอ
+      let ocrText = cfg.cleanThaiSpacing ? cleanupThaiText(result.text).text : result.text;
+      // ถ้า OCR ใส่ช่องว่างมามากกว่าข้อความเดิม แปลว่าเป็นของแถมจากการอ่าน (ตัดเฉพาะที่คั่นอักษรไทย)
+      const countSpaces = (t) => (t.match(/\s/g) || []).length;
+      if (countSpaces(ocrText) > countSpaces(candidate.text)) {
+        ocrText = stripSpacesBetweenThai(ocrText).trim();
+      }
+      const check = validateOcrResult(candidate.text, ocrText, result.confidence, {
+        minConfidence: cfg.ocrConfidence,
+      });
+      if (!check.ok) {
+        tierStats.ocrRejected += 1;
+        if (cfg.verboseLog) {
+          log('info', `Tier 3: ไม่ใช้ผล OCR ของ “${candidate.text.slice(0, 24)}…” (${check.reason})`);
+        }
+        ocrRejects.push({ page: candidate.page, from: candidate.text, ocr: ocrText, confidence: Math.round(result.confidence || 0), reason: check.reason });
+        continue;
+      }
+      const page = pageMap.get(candidate.page);
+      const line = page && page.lines[candidate.lineIndex];
+      const seg = line && line.segments[candidate.segIndex];
+      if (!seg || seg.text.slice(candidate.charStart, candidate.charEnd) !== candidate.text) {
+        tierStats.ocrRejected += 1;
+        continue;
+      }
+      // รักษาช่องว่างหัว/ท้ายของช่วงเดิมไว้ ไม่ให้คำติดกับคำข้าง ๆ
+      const leading = (candidate.text.match(/^\s*/) || [''])[0];
+      const trailing = (candidate.text.match(/\s*$/) || [''])[0];
+      seg.text =
+        seg.text.slice(0, candidate.charStart) + leading + check.text + trailing + seg.text.slice(candidate.charEnd);
+      line.text = line.segments.map((sg) => sg.text).join(' ').replace(/\s+/g, ' ').trim();
+      tierStats.ocrApplied += 1;
+      ocrFixes.push({
+        page: candidate.page,
+        from: candidate.text,
+        to: check.text,
+        confidence: Math.round(result.confidence || 0),
+        reasons: candidate.reasons,
+      });
+    }
+    log(
+      tierStats.ocrApplied ? 'ok' : 'info',
+      `Tier 3: OCR เฉพาะจุด ${ocrCandidates.length} จุด ใน ${((now() - ocrStart) / 1000).toFixed(1)} วินาที — ` +
+        `แก้ให้ ${tierStats.ocrApplied} จุด, ความมั่นใจไม่ถึงเกณฑ์/ไม่ต้องแก้ ${tierStats.ocrRejected} จุด`
+    );
+  }
 
   /* ---------------- วิเคราะห์ทั้งเอกสาร ---------------- */
   onProgress && onProgress({ page: total, total, phase: 'analyze' });
@@ -310,6 +424,7 @@ export async function convertPdf({ pdfDoc, settings = {}, signal, onProgress, on
     const cleaned = cleanupThaiText(markdown);
     markdown = cleaned.text;
     cleanupStats = cleaned.stats;
+    tierStats.rule = cleaned.stats.total;
     timings.cleanupMs = now() - cleanupStart;
     log(
       cleaned.changed ? 'ok' : 'info',
@@ -350,6 +465,10 @@ export async function convertPdf({ pdfDoc, settings = {}, signal, onProgress, on
       bodyFontSize: stats.bodySize,
       headingCount: built.headings.length,
       cleanup: cleanupStats,
+      tiers: tierStats,
+      ocrFixes,
+      ocrRejects: ocrRejects.slice(0, 50),
+      ruleFixes: cleanupStats ? cleanupStats.samples || [] : [],
       timings: {
         totalMs: Math.round(totalMs),
         extractMs: Math.round(timings.extractMs),

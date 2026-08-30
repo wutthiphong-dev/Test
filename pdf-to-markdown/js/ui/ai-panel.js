@@ -27,6 +27,10 @@ export function createAiPanel(options) {
     scanned: false,
     model: '',
     fileName: '',
+    job: null,
+    tierFixes: { rule: [], ocr: [] },
+    pendingRegions: [],
+    ocrRejected: new Set(),
   };
 
   /* ---------------- สแกน ---------------- */
@@ -39,7 +43,7 @@ export function createAiPanel(options) {
     $('ai-summary').textContent = 'กำลังสแกน…';
     let found = [];
     try {
-      found = await scanText(text, { includeMedium });
+      found = await scanText(text, { includeMedium, extraRegions: state.pendingRegions });
     } catch (err) {
       onLog('error', 'สแกนหาจุดปัญหาไม่สำเร็จ: ' + err.message);
       found = [];
@@ -65,9 +69,31 @@ export function createAiPanel(options) {
 
   /* ---------------- แสดงผล ---------------- */
   function render() {
+    renderTierSummary();
     renderSummary();
     renderText();
     renderList();
+  }
+
+  function renderTierSummary() {
+    const box = $('ai-tier-summary');
+    const tiers = (state.job && state.job.tiers) || null;
+    if (!tiers) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    const remaining = state.issues.filter((i) => {
+      const st = entryOf(i).status;
+      return st !== 'accepted';
+    }).length;
+    box.innerHTML =
+      '<b>ผลการซ่อมอัตโนมัติของไฟล์นี้</b><br>' +
+      '🟢 กฎภาษาไทย <b>' + (tiers.rule || 0) + '</b> จุด • ' +
+      '🔵 OCR <b>' + (tiers.ocrApplied || 0) + '</b> จุด' +
+      (tiers.ocrRejected ? ' (ไม่ผ่านเกณฑ์ ' + tiers.ocrRejected + ' จุด)' : '') + '<br>' +
+      '🟡 เหลือให้ AI ช่วย <b>' + remaining + '</b> จุด' +
+      (tiers.ocrCandidates ? ' • Tier 2 ตรวจพบทั้งหมด ' + tiers.ocrCandidates + ' จุด' : '');
   }
 
   function renderSummary() {
@@ -86,7 +112,7 @@ export function createAiPanel(options) {
     count.className = sum.total ? 'badge badge-warn' : 'badge';
     $('ai-fix-all').disabled = state.running || pending === 0;
     $('ai-bulk').classList.toggle('hidden', suggested === 0);
-    $('ai-empty').classList.toggle('hidden', state.issues.length > 0);
+    $('ai-empty').classList.toggle('hidden', state.issues.length > 0 || state.tierFixes.ocr.length > 0);
     if (!state.issues.length && state.scanned) {
       $('ai-empty').textContent = 'ไม่พบจุดที่น่าสงสัยในข้อความนี้ 🎉';
     }
@@ -104,14 +130,23 @@ export function createAiPanel(options) {
         id: issue.id,
       });
     }
-    for (const fix of state.applied) {
+    const markAll = (needle, cls, limit = 40) => {
+      if (!needle || needle.length < 2) return;
       let from = 0;
       let idx;
-      while ((idx = text.indexOf(fix.to, from)) !== -1) {
-        ranges.push({ start: idx, end: idx + fix.to.length, cls: 'fixed', id: '' });
-        from = idx + fix.to.length;
+      let count = 0;
+      while ((idx = text.indexOf(needle, from)) !== -1 && count < limit) {
+        ranges.push({ start: idx, end: idx + needle.length, cls, id: '' });
+        from = idx + needle.length;
+        count += 1;
       }
+    };
+    // สีตามวิธีที่ใช้แก้: เขียว = กฎภาษาไทย, ฟ้า = OCR, ม่วง = AI
+    for (const fix of state.tierFixes.rule.slice(0, 200)) markAll(fix.to, 'rule');
+    for (const fix of state.tierFixes.ocr) {
+      if (!state.ocrRejected.has(fix.to)) markAll(fix.to, 'ocr');
     }
+    for (const fix of state.applied) markAll(fix.to, 'ai');
     ranges.sort((a, b) => a.start - b.start || b.end - a.end);
 
     let html = '';
@@ -153,9 +188,63 @@ export function createAiPanel(options) {
     );
   }
 
+  function renderOcrCards(list) {
+    for (const fix of state.tierFixes.ocr) {
+      const rejected = state.ocrRejected.has(fix.to);
+      const li = document.createElement('li');
+      li.className = 'ai-issue is-ocr' + (rejected ? ' is-rejected' : '');
+      const head = document.createElement('div');
+      head.className = 'ai-issue-head';
+      const badge = document.createElement('span');
+      badge.className = 'badge badge-ocr';
+      badge.textContent = rejected ? 'ยกเลิกผล OCR แล้ว' : 'OCR แก้ให้ (รอตรวจ)';
+      head.appendChild(badge);
+      const reason = document.createElement('span');
+      reason.className = 'ai-issue-reason';
+      reason.textContent = 'หน้า ' + fix.page + ' • ความมั่นใจ ' + fix.confidence + '%';
+      head.appendChild(reason);
+      li.appendChild(head);
+
+      const diff = document.createElement('div');
+      diff.className = 'ai-diff';
+      diff.innerHTML =
+        '<div class="ai-diff-row"><span class="ai-diff-tag">เดิม</span>' +
+        '<span class="ai-diff-old">' + escapeHtml(fix.from) + '</span></div>' +
+        '<div class="ai-diff-row"><span class="ai-diff-tag">ใหม่</span>' +
+        '<span class="ai-diff-new">' + escapeHtml(fix.to) + '</span></div>';
+      li.appendChild(diff);
+
+      const actions = document.createElement('div');
+      actions.className = 'ai-issue-actions';
+      if (!rejected) {
+        actions.appendChild(button('✓ ยอมรับ', () => {
+          state.tierFixes.ocr = state.tierFixes.ocr.filter((f) => f !== fix);
+          onLog('ok', 'ยอมรับผล OCR: “' + fix.from + '” → “' + fix.to + '”');
+          render();
+        }, 'btn btn-sm btn-primary'));
+        actions.appendChild(button('✕ ปฏิเสธ (คืนค่าเดิม)', () => {
+          const text = getText();
+          const idx = text.indexOf(fix.to);
+          if (idx === -1) {
+            toast('ไม่พบข้อความที่ OCR แก้ไว้แล้ว');
+            return;
+          }
+          setText(text.slice(0, idx) + fix.from + text.slice(idx + fix.to.length));
+          state.ocrRejected.add(fix.to);
+          onLog('warn', 'ปฏิเสธผล OCR และคืนข้อความเดิม: “' + fix.to + '” → “' + fix.from + '”');
+          if (onApplied) onApplied();
+          scan();
+        }));
+      }
+      li.appendChild(actions);
+      list.appendChild(li);
+    }
+  }
+
   function renderList() {
     const list = $('ai-issue-list');
     list.textContent = '';
+    renderOcrCards(list);
     for (const issue of state.issues) {
       const entry = entryOf(issue);
       const li = document.createElement('li');
@@ -284,14 +373,16 @@ export function createAiPanel(options) {
     const targets = pendingIssues();
     if (!targets.length) return;
     const plan = client.plan(targets.map((i) => i.text));
+    const batches = Math.ceil(plan.calls / client.batchSize) || 0;
     const box = $('ai-confirm');
     box.classList.remove('hidden');
     box.innerHTML = '';
     const info = document.createElement('div');
     info.innerHTML =
-      '<b>ก่อนเริ่ม: จะเรียก Gemini ทั้งหมด ' + plan.calls + ' ครั้ง</b><br>' +
+      '<b>ก่อนเริ่ม: จะเรียก Gemini ทั้งหมด ' + batches + ' ครั้ง</b><br>' +
       '• จุดที่จะแก้ ' + plan.total + ' จุด' +
       (plan.cached ? ' (ซ้ำ/เคยแก้แล้ว ' + plan.cached + ' จุด ใช้ผลเดิมไม่เรียกใหม่)' : '') + '<br>' +
+      '• รวมส่งเป็นชุด ชุดละไม่เกิน ' + client.batchSize + ' จุด (' + plan.calls + ' จุดที่ต้องถามจริง)<br>' +
       '• โมเดล ' + (state.model || 'ค่าเริ่มต้นของเซิร์ฟเวอร์') + ' • ส่งพร้อมกันสูงสุด ' + client.concurrency + ' คำขอ<br>' +
       '• ส่งเฉพาะช่วงข้อความที่เพี้ยนพร้อมย่อหน้ารอบ ๆ ไปยัง Google';
     box.appendChild(info);
@@ -305,6 +396,30 @@ export function createAiPanel(options) {
     box.appendChild(actions);
   }
 
+  /** ใส่ผลลัพธ์ที่ได้จาก AI ลงในทุกจุดที่มีข้อความเดียวกัน */
+  function applySuggestionToIssues(issues, suggestion, silent) {
+    let ok = 0;
+    let failed = 0;
+    for (const issue of issues) {
+      const entry = entryOf(issue);
+      const checked = validateSuggestion(issue.text, suggestion);
+      if (!checked.ok) {
+        entry.status = 'error';
+        entry.error = 'AI ตอบกลับมาแต่ใช้ไม่ได้: ' + checked.reason;
+        failed += 1;
+      } else {
+        entry.status = 'suggested';
+        entry.suggestion = checked.text;
+        entry.source = 'ai';
+        client.remember(issue.text, checked.text);
+        ok += 1;
+      }
+      state.byId.set(issue.id, entry);
+    }
+    if (!silent && ok) onLog('ok', 'AI เสนอแก้ ' + ok + ' จุด');
+    return { ok, failed };
+  }
+
   async function runFixAll(targets) {
     state.running = true;
     state.cancelled = false;
@@ -312,33 +427,104 @@ export function createAiPanel(options) {
     $('ai-run-progress').classList.remove('hidden');
     renderSummary();
 
-    let done = 0;
+    // จัดกลุ่มตามข้อความ เพื่อถามครั้งเดียวต่อหนึ่งข้อความที่ซ้ำกัน
+    const bySpot = new Map();
+    for (const issue of targets) {
+      const list = bySpot.get(issue.text) || [];
+      list.push(issue);
+      bySpot.set(issue.text, list);
+    }
+
+    // จุดที่เคยถามไปแล้ว ใช้ผลจากแคชได้เลย
+    const pending = [];
+    for (const [spot, issues] of bySpot) {
+      if (client.hasCached(spot)) applySuggestionToIssues(issues, client.getCached(spot), true);
+      else pending.push(spot);
+    }
+
+    const batchSize = Math.max(1, client.batchSize);
+    const batches = [];
+    for (let i = 0; i < pending.length; i += batchSize) batches.push(pending.slice(i, i + batchSize));
+
+    let done = targets.length - pending.reduce((sum, spot) => sum + bySpot.get(spot).length, 0);
     let failed = 0;
+    let requests = 0;
     const update = () => {
       const pct = targets.length ? Math.round((done / targets.length) * 100) : 100;
       $('ai-progress-bar').style.width = pct + '%';
       $('ai-progress-label').textContent =
         'แก้แล้ว ' + done + ' / ' + targets.length + ' จุด' +
         (failed ? ' • มีปัญหา ' + failed + ' จุด' : '') +
-        ' • เรียก Gemini ไปแล้ว ' + client.calls + ' ครั้ง';
+        ' • ส่งไปแล้ว ' + requests + ' / ' + batches.length + ' ชุด';
     };
     update();
-    onLog('info', 'AI: เริ่มแก้ทั้งหมด ' + targets.length + ' จุด');
+    onLog('info', 'AI: เริ่มแก้ ' + targets.length + ' จุด โดยรวมเป็น ' + batches.length + ' ชุด (ชุดละไม่เกิน ' + batchSize + ' จุด)');
+    render();
 
-    // client จำกัดจำนวนคำขอพร้อมกันไว้แล้ว จึงปล่อยทุกงานเข้าคิวได้เลย
     await Promise.all(
-      targets.map(async (issue) => {
+      batches.map(async (batch) => {
         if (state.cancelled) return;
-        const entry = await fixOne(issue, true);
-        if (entry.status === 'error') failed += 1;
-        done += 1;
+        // ทำเครื่องหมายว่ากำลังถามอยู่
+        for (const spot of batch) {
+          for (const issue of bySpot.get(spot)) {
+            const entry = entryOf(issue);
+            entry.status = 'loading';
+            entry.error = '';
+            state.byId.set(issue.id, entry);
+          }
+        }
+        renderList();
+
+        const items = batch.map((spot, index) => ({
+          id: 'spot-' + index + '-' + spot.length,
+          spot,
+          context: (bySpot.get(spot)[0] || {}).context || spot,
+        }));
+        try {
+          const results = await client.fixBatch(items, { model: state.model || undefined });
+          requests += 1;
+          for (const item of items) {
+            const issues = bySpot.get(item.spot);
+            const result = results.get(item.id);
+            if (!result) {
+              for (const issue of issues) {
+                const entry = entryOf(issue);
+                entry.status = 'error';
+                entry.error = 'AI ไม่ได้ตอบผลของจุดนี้กลับมา';
+                state.byId.set(issue.id, entry);
+                failed += 1;
+              }
+            } else {
+              const applied = applySuggestionToIssues(issues, result.text, true);
+              failed += applied.failed;
+            }
+            done += issues.length;
+          }
+        } catch (err) {
+          requests += 1;
+          const message = err.status === 428
+            ? 'ยังไม่ได้ตั้งค่า Gemini API key (ตั้งได้ในหน้าตั้งค่า)'
+            : err.message;
+          onLog('error', 'AI: ' + message);
+          for (const spot of batch) {
+            for (const issue of bySpot.get(spot)) {
+              const entry = entryOf(issue);
+              entry.status = 'error';
+              entry.error = message;
+              state.byId.set(issue.id, entry);
+              failed += 1;
+              done += 1;
+            }
+          }
+        }
         update();
+        render();
       })
     );
 
     state.running = false;
     $('ai-stop').classList.add('hidden');
-    onLog(failed ? 'warn' : 'ok', 'AI: แก้ครบแล้ว ' + done + ' จุด' + (failed ? ' (มีปัญหา ' + failed + ' จุด)' : ''));
+    onLog(failed ? 'warn' : 'ok', 'AI: จบการแก้ทั้งหมด — สำเร็จ ' + (done - failed) + ' จุด' + (failed ? ', มีปัญหา ' + failed + ' จุด' : '') + ' โดยใช้ ' + requests + ' คำขอ');
     toast(state.cancelled ? 'หยุดการแก้ด้วย AI แล้ว' : 'AI เสนอผลแก้ไขครบแล้ว — ตรวจแล้วกดยอมรับได้เลย');
     render();
     setTimeout(() => $('ai-run-progress').classList.add('hidden'), 1500);
@@ -429,6 +615,13 @@ export function createAiPanel(options) {
       state.scanned = false;
       state.fileName = job ? job.file.name : '';
       state.model = model || '';
+      state.job = job || null;
+      state.tierFixes = {
+        rule: (job && job.ruleFixes) || [],
+        ocr: ((job && job.ocrFixes) || []).slice(),
+      };
+      state.pendingRegions = (job && job.pendingRegions) || [];
+      state.ocrRejected = new Set();
       $('ai-confirm').classList.add('hidden');
       $('ai-run-progress').classList.add('hidden');
       $('ai-empty').textContent = 'กด “สแกนใหม่” เพื่อค้นหาจุดที่อาจเพี้ยนจาก font encoding';

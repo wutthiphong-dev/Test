@@ -129,6 +129,32 @@ async function testServer(label, cmd, args, port, mockBase) {
     check('ขอให้ AI แก้ข้อความแล้วได้ผลลัพธ์', fix.status === 200 && fix.json.text === 'รอให้ฝ่ายบัญชี', JSON.stringify(fix.json).slice(0, 120));
     check('รายงานจำนวนโทเคนที่ใช้', !!(fix.json.usage && fix.json.usage.totalTokens));
 
+    // แก้หลายจุดในคำขอเดียว (Tier 4 แบบ batch)
+    const batch = await api(base, '/api/ai/fix-batch', {
+      method: 'POST',
+      body: {
+        items: [
+          { id: 'a1', spot: 'รอให้ฝˡายบัญชี', context: 'ให้รอให้ฝˡายบัญชีปิดรอบก่อน' },
+          { id: 'a2', spot: 'ข้อมูลทัˣงหมด', context: 'ข้อมูลทัˣงหมดจะถูกบันทึกไว้' },
+          { id: 'a3', spot: 'บททีˠ 1', context: 'บททีˠ 1 ภาพรวมระบบ' },
+        ],
+      },
+    });
+    check('ส่งหลายจุดในคำขอเดียวได้', batch.status === 200 && batch.json.results.length === 3,
+      JSON.stringify(batch.json).slice(0, 140));
+    const byId = new Map((batch.json.results || []).map((r) => [r.id, r.text]));
+    check('ผลลัพธ์จับคู่กับ id ที่ส่งไปถูกต้อง',
+      byId.get('a1') === 'รอให้ฝ่ายบัญชี' && byId.get('a2') === 'ข้อมูลทั้งหมด' && byId.get('a3') === 'บทที่ 1',
+      JSON.stringify([...byId]));
+    check('รายงานจำนวนจุดที่ส่งไปในคำขอนั้น', batch.json.requested === 3);
+    const emptyBatch = await api(base, '/api/ai/fix-batch', { method: 'POST', body: { items: [] } });
+    check('ปฏิเสธคำขอ batch ที่ว่างเปล่า', emptyBatch.status === 400);
+    const hugeBatch = await api(base, '/api/ai/fix-batch', {
+      method: 'POST',
+      body: { items: Array.from({ length: 61 }, (_, i) => ({ id: 'x' + i, spot: 'ทดˠสอบ', context: 'ทดˠสอบ' })) },
+    });
+    check('ปฏิเสธคำขอ batch ที่ใหญ่เกินไป', hugeBatch.status === 400);
+
     // ตรวจสอบว่าไม่รับ payload ที่ยาวเกินไป
     const tooLong = await api(base, '/api/ai/fix', {
       method: 'POST',

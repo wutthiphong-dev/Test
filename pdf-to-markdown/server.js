@@ -162,7 +162,7 @@ async function geminiRequest(routePath, payload, config, method = 'POST') {
   throw lastError || new GeminiError('เรียก Gemini ไม่สำเร็จ');
 }
 
-async function generateContent(model, systemInstruction, userText, config, maxTokens = 256) {
+async function generateContent(model, systemInstruction, userText, config, maxTokens = 256, schema = null) {
   const payload = {
     systemInstruction: { parts: [{ text: systemInstruction }] },
     contents: [{ role: 'user', parts: [{ text: userText }] }],
@@ -170,7 +170,8 @@ async function generateContent(model, systemInstruction, userText, config, maxTo
       temperature: 0,
       candidateCount: 1,
       maxOutputTokens: maxTokens,
-      responseMimeType: 'text/plain',
+      responseMimeType: schema ? 'application/json' : 'text/plain',
+      ...(schema ? { responseSchema: schema } : {}),
       // โมเดลตระกูล 2.5 ขึ้นไปคิดก่อนตอบได้ ปิดไว้เพื่อความเร็วและประหยัด
       thinkingConfig: { thinkingBudget: 0 },
     },
@@ -210,6 +211,44 @@ async function generateContent(model, systemInstruction, userText, config, maxTo
       totalTokens: usage.totalTokenCount,
     },
   };
+}
+
+const BATCH_SCHEMA = {
+  type: 'ARRAY',
+  items: {
+    type: 'OBJECT',
+    properties: { id: { type: 'STRING' }, fixed_text: { type: 'STRING' } },
+    required: ['id', 'fixed_text'],
+  },
+};
+
+/** ตัดบริบทให้สั้นลงรอบ ๆ จุดที่ต้องแก้ (ประหยัดโทเคนตอนส่งเป็นชุด) */
+function trimContext(context, spot, limit = 600) {
+  if (context.length <= limit) return context;
+  const pos = context.indexOf(spot);
+  if (pos < 0) return context.slice(0, limit);
+  const half = Math.floor(limit / 2);
+  const start = Math.max(0, pos - half);
+  const end = Math.min(context.length, pos + spot.length + half);
+  return (start > 0 ? '…' : '') + context.slice(start, end) + (end < context.length ? '…' : '');
+}
+
+function buildBatchPrompt(items) {
+  const quote = '"'.repeat(3);
+  const parts = [
+    'ด้านล่างคือช่วงข้อความที่เสียหายหลายจุด แต่ละจุดมี id กำกับ',
+    'ให้แก้ทีละจุดโดยใช้ย่อหน้าที่ให้มาเป็นบริบท แล้วตอบกลับเป็น JSON array',
+    'ที่มีสมาชิกละหนึ่งจุด รูปแบบ {"id": "<id เดิม>", "fixed_text": "<ข้อความที่แก้แล้ว>"}',
+    'ต้องตอบให้ครบทุก id ที่ให้มา และห้ามใส่ข้อความอื่นนอกเหนือจาก JSON',
+    '',
+  ];
+  items.forEach((item, index) => {
+    parts.push('[' + (index + 1) + '] id: ' + item.id);
+    parts.push('ย่อหน้า: ' + quote + trimContext(item.context || item.spot, item.spot) + quote);
+    parts.push('ช่วงที่ต้องแก้: «' + item.spot + '»');
+    parts.push('');
+  });
+  return parts.join('\n');
 }
 
 function buildFixPrompt(spot, context) {
@@ -345,6 +384,55 @@ async function handleApi(req, res, route, port) {
         model,
         latencyMs: Date.now() - started,
         reply: result.text.trim().slice(0, 120),
+        usage: result.usage,
+      });
+    }
+
+    if (route === '/api/ai/fix-batch' && req.method === 'POST') {
+      const body = await readBody(req);
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (!items.length) return sendJson(res, 400, { error: 'ไม่ได้ส่งรายการที่ต้องแก้มา' });
+      if (items.length > 60) return sendJson(res, 400, { error: 'ส่งได้ครั้งละไม่เกิน 60 จุด' });
+
+      const cleanItems = [];
+      for (const item of items) {
+        const spot = String(item.spot || '').trim();
+        if (!spot || spot.length > 400) continue;
+        cleanItems.push({
+          id: String(item.id || 'item-' + cleanItems.length),
+          spot,
+          context: String(item.context || '').trim().slice(0, 4000),
+        });
+      }
+      if (!cleanItems.length) return sendJson(res, 400, { error: 'ไม่มีรายการที่ใช้งานได้' });
+
+      const config = getConfig();
+      const model = (body.model || '').trim() || config.model;
+      const started = Date.now();
+      const result = await generateContent(
+        model,
+        SYSTEM_INSTRUCTION,
+        buildBatchPrompt(cleanItems),
+        config,
+        Math.min(8192, 220 * cleanItems.length + 256),
+        BATCH_SCHEMA
+      );
+      let parsed;
+      try {
+        parsed = JSON.parse(result.text);
+      } catch {
+        return sendJson(res, 502, { error: 'Gemini ตอบกลับมาไม่ใช่ JSON ที่อ่านได้' });
+      }
+      if (!Array.isArray(parsed)) return sendJson(res, 502, { error: 'Gemini ตอบกลับมาไม่ใช่รายการ' });
+      const results = parsed
+        .filter((row) => row && row.id !== undefined)
+        .map((row) => ({ id: String(row.id), text: row.fixed_text }));
+      return sendJson(res, 200, {
+        results,
+        model,
+        requested: cleanItems.length,
+        attempts: result.attempts,
+        latencyMs: Date.now() - started,
         usage: result.usage,
       });
     }

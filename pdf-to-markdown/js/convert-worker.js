@@ -9,9 +9,10 @@
  */
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { convertPdf } from './core/convert.js';
-import { scanIssues, summarizeIssues } from './core/issues.js';
+import { scanIssues, summarizeIssues, issuesForTexts } from './core/issues.js';
 import { cleanupThaiText } from './core/thai.js';
 import { createImageExtractor } from './images.js';
+import { runRegionOcr } from './ocr-regions.js';
 
 const VENDOR = new URL('../vendor/pdfjs/', import.meta.url);
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', VENDOR).href;
@@ -56,6 +57,11 @@ async function handleConvert(msg) {
     if (settings.extractImages) {
       hooks.getImages = createImageExtractor({ baseName: settings.baseName || 'image' });
     }
+    if (settings.ocrRegions !== false) {
+      // Tier 3 — OCR เฉพาะจุดที่ Tier 2 สงสัย (ทำใน worker นี้ ไม่แตะ main thread)
+      hooks.ocrRegions = (candidates, hookCtx) =>
+        runRegionOcr(candidates, { ...hookCtx, lang: settings.ocrLang || 'tha+eng' });
+    }
 
     const result = await convertPdf({
       pdfDoc,
@@ -68,7 +74,15 @@ async function handleConvert(msg) {
     // สแกนหาจุดที่ต้องให้ AI แก้ ใน worker เช่นกัน
     post({ type: 'progress', id, page: result.stats.pages, total: result.stats.pages, phase: 'scan' });
     const scanStart = Date.now();
-    const issues = scanIssues(result.markdown);
+    const scanned = scanIssues(result.markdown);
+    // จุดที่ Tier 3 อ่านแล้วแต่ผลยังไม่น่าเชื่อถือพอ ให้ส่งต่อเป็นงานของ Tier 4 (AI)
+    // ข้อความในผลลัพธ์ผ่าน Tier 1 มาแล้ว จึงต้องเทียบด้วยข้อความที่ทำความสะอาดแล้วเช่นกัน
+    const handoffEntries = (result.stats.ocrRejects || []).map((r) => ({
+      from: settings.cleanThaiSpacing === false ? r.from : cleanupThaiText(r.from).text,
+      reason: 'ocr-uncertain',
+    }));
+    const handoff = issuesForTexts(result.markdown, handoffEntries, { existing: scanned });
+    const issues = [...scanned, ...handoff].sort((a, b) => a.index - b.index);
     const summary = summarizeIssues(issues);
     log('info', 'สแกนหาจุดที่ข้อความน่าสงสัยเสร็จใน ' + (Date.now() - scanStart) + ' ms (พบ ' + summary.total + ' จุด)');
 
@@ -80,6 +94,8 @@ async function handleConvert(msg) {
       warnings: result.warnings,
       images: result.images,
       issueCount: summary.total,
+      // จุดที่ Tier 3 อ่านแล้วยังไม่มั่นใจพอ — ส่งไปให้หน้าเว็บใช้ตอนสแกนซ้ำ (งานของ Tier 4)
+      pendingRegions: handoffEntries,
     });
   } catch (err) {
     post({ type: 'error', id, name: err && err.name, message: (err && err.message) || String(err), stack: err && err.stack });
@@ -102,7 +118,9 @@ self.onmessage = async (event) => {
         break;
       case 'scan': {
         const started = Date.now();
-        const issues = scanIssues(msg.text || '', msg.options || {});
+        const base = scanIssues(msg.text || '', msg.options || {});
+        const extra = issuesForTexts(msg.text || '', (msg.options && msg.options.extraRegions) || [], { existing: base });
+        const issues = [...base, ...extra].sort((a, b) => a.index - b.index);
         post({ type: 'scan-result', id: msg.id, issues, elapsedMs: Date.now() - started });
         break;
       }

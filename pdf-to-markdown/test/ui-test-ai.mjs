@@ -105,7 +105,7 @@ await page.setInputFiles('#file-input', [BROKEN]);
 await page.click('#start-btn');
 await page.waitForFunction(() => document.getElementById('overall-label').textContent.includes('เสร็จสิ้น'), null, { timeout: 120000 });
 const rowText = await page.textContent('.file-item');
-check('รายการไฟล์เตือนว่ามีข้อความน่าสงสัย', /ข้อความน่าสงสัย \d+ จุด/.test(rowText), rowText.replace(/\s+/g, ' ').slice(0, 100));
+check('รายการไฟล์เตือนว่ามีจุดที่ต้องให้ AI ช่วย', /เหลือให้ AI \d+ จุด/.test(rowText), rowText.replace(/\s+/g, ' ').slice(0, 100));
 
 await page.locator('.file-item').first().getByText('ดู / แก้ไข').click();
 await page.waitForSelector('#preview-overlay:not(.hidden)');
@@ -144,10 +144,11 @@ await page.locator('.ai-issue').first().getByText('ยอมรับ').click();
 await page.waitForTimeout(400);
 const textAfter = await page.inputValue('#preview-editor');
 check('ยอมรับแล้วข้อความในตัวแก้ไขเปลี่ยนจริง', textBefore !== textAfter);
-check('มีไฮไลต์สีต่างสำหรับจุดที่แก้แล้ว', (await page.locator('#ai-text mark.fixed').count()) >= 1);
+check('มีไฮไลต์สีเฉพาะของ AI สำหรับจุดที่แก้แล้ว', (await page.locator('#ai-text mark.ai').count()) >= 1);
 
 /* ---------------- แก้ทั้งหมด ---------------- */
 console.log('แก้ทั้งหมดด้วย AI');
+const statsBeforeAll = await (await fetch(MOCK + '/__stats')).json();
 await page.click('#ai-fix-all');
 await page.waitForSelector('#ai-confirm:not(.hidden)');
 const confirmText = await page.textContent('#ai-confirm');
@@ -191,7 +192,10 @@ check('สแกนแล้วไม่เหลือจุดที่น่�
 /* ---------------- ตรวจฝั่ง mock ---------------- */
 const stats = await (await fetch(MOCK + '/__stats')).json();
 check('จำกัดจำนวนคำขอพร้อมกันไม่เกิน 3', stats.maxConcurrent <= 3, 'สูงสุด ' + stats.maxConcurrent);
-check('มีการเรียก Gemini จริงหลายครั้ง', stats.total > 5, stats.total + ' ครั้ง');
+const sentItems = (stats.batchItems || 0) - (statsBeforeAll.batchItems || 0);
+const sentCalls = stats.total - statsBeforeAll.total;
+check('รวมหลายจุดเป็นคำขอเดียว (ประหยัดโทเคน)', sentItems >= 15 && sentCalls < 5,
+  'ส่ง ' + sentItems + ' จุด โดยใช้เพียง ' + sentCalls + ' คำขอ');
 
 // เรียกซ้ำจุดเดิมต้องใช้แคช ไม่ยิงใหม่
 const callsBefore = stats.total;

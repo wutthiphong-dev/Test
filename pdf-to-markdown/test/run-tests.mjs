@@ -16,6 +16,10 @@ import { matchListItem, joinWrapped } from '../js/core/markdown.js';
 import { scanIssues, summarizeIssues, validateSuggestion, hasDamage } from '../js/core/issues.js';
 import { cleanupThaiText, collapseSpacedThaiRun, isSuspiciousSpace } from '../js/core/thai.js';
 import { withTimeout } from '../js/core/convert.js';
+import {
+  findMissingGlyphRegions, effectiveLength, validateOcrResult, preservesOriginal, TOFU_RE,
+} from '../js/core/anomaly.js';
+import { issuesForTexts } from '../js/core/issues.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name) => path.join(here, 'fixtures', name);
@@ -244,6 +248,96 @@ if (fs.existsSync(large)) {
   check('ใช้เวลาไม่เกิน 30 วินาที', secs < 30, secs.toFixed(1) + ' วินาที');
 } else {
   console.log('\n(ข้าม sample-large.pdf — สร้างได้ด้วย node test/make-fixtures.js --large)');
+}
+
+/* ---------------- Tier 2: ตรวจตัวอักษรตกหล่นจากความกว้าง ---------------- */
+section('Tier 2 — ตรวจจับตัวอักษรที่วาดอยู่แต่สกัดไม่ได้');
+{
+  const line = (text, x0, x1, segs) => ({
+    text, x0, x1, y: 100, size: 16,
+    segments: segs || [{ text, x0, x1, size: 16, fontName: 'f1', gaps: [] }],
+    chars: text.length,
+  });
+  // หน้าปกติ: ความกว้างสอดคล้องกับจำนวนตัวอักษร
+  const normalPage = {
+    pageNumber: 1, width: 595, height: 842,
+    lines: [line('ราคาสินค้ารวมทั้งหมด', 50, 194), line('ยอดคงเหลือของสินค้า', 50, 194), line('ตรวจนับทุกสัปดาห์', 50, 158)],
+  };
+  check('หน้าที่ปกติต้องไม่ถูกแจ้งเตือน', findMissingGlyphRegions(normalPage).length === 0);
+
+  // มีช่องว่างระหว่าง glyph กว้างผิดปกติ = ตัวอักษรหายไป
+  const gapPage = {
+    pageNumber: 2, width: 595, height: 842,
+    lines: [
+      line('ราคาสินค้ารวมทั้งหมด', 50, 194),
+      line('ยอดคงเหลือของสินค้า', 50, 194),
+      {
+        text: 'ตรวจนับ ทุกสัปดาห์', x0: 50, x1: 210, y: 140, size: 16, chars: 18,
+        segments: [{
+          text: 'ตรวจนับ ทุกสัปดาห์', x0: 50, x1: 210, size: 16, fontName: 'f1',
+          gaps: [{ at: 8, width: 26, x0: 118, x1: 144 }],
+        }],
+      },
+    ],
+  };
+  const gapFound = findMissingGlyphRegions(gapPage);
+  check('จับช่องว่างที่กว้างผิดปกติได้', gapFound.length === 1 && gapFound[0].reasons.includes('gap'),
+    JSON.stringify(gapFound.map((f) => f.reasons)));
+  check('บอกกรอบสำหรับ crop ไป OCR ได้', !!(gapFound[0] && gapFound[0].rect.width > 0 && gapFound[0].rect.height > 0),
+    JSON.stringify(gapFound[0] && gapFound[0].rect));
+  check('ประเมินจำนวนตัวอักษรที่หายไปได้', (gapFound[0] || {}).estimatedMissing >= 1);
+  check('ปรับความไวให้ต่ำลงมาก ๆ แล้วเลิกแจ้งเตือน (ปุ่มปรับความไวใช้งานได้จริง)',
+    findMissingGlyphRegions(gapPage, { widthTolerance: 4 }).length === 0,
+    JSON.stringify(findMissingGlyphRegions(gapPage, { widthTolerance: 4 }).map((f) => f.reasons)));
+  check('ปิด Tier 2 (ตรวจความกว้าง) ได้', findMissingGlyphRegions(gapPage, { detectWidth: false }).length === 0);
+
+  // มี □
+  const tofuPage = {
+    pageNumber: 3, width: 595, height: 842,
+    lines: [line('ราคาสินค้ารวมทั้งหมด', 50, 194), line('ตรวจนับ□ินค้าทุกสัปดาห์', 50, 210), line('ยอดคงเหลือของสินค้า', 50, 194)],
+  };
+  const tofuFound = findMissingGlyphRegions(tofuPage);
+  check('จับอักขระ □ ได้', tofuFound.length === 1 && tofuFound[0].reasons.includes('tofu'));
+  check('ปิดการตรวจ □ ได้', findMissingGlyphRegions(tofuPage, { detectTofu: false }).length === 0);
+  check('นับความยาวโดยไม่นับสระ/วรรณยุกต์', effectiveLength('ทั้งหมด') === 5, String(effectiveLength('ทั้งหมด')));
+}
+
+section('Tier 3 — ตรวจผล OCR ก่อนนำมาใช้');
+{
+  check('รับผลที่เติมตัวอักษรที่หายไป', validateOcrResult('The p nter is ready', 'The printer is ready', 92).ok);
+  check('ไม่รับเมื่อความมั่นใจต่ำกว่าเกณฑ์', !validateOcrResult('The p nter', 'The printer', 55).ok);
+  check('ปรับเกณฑ์ความมั่นใจได้', validateOcrResult('The p nter', 'The printer', 55, { minConfidence: 50 }).ok);
+  check('ไม่รับเมื่อ OCR ทำให้ตัวอักษรเดิมหายไป',
+    !validateOcrResult('ยอดคงเหลือของสินค้านี้', 'ยอดคงเหลือของสินคานี', 95).ok);
+  check('ไม่รับเมื่อผลเหมือนเดิมทุกประการ', !validateOcrResult('ปกติดี', 'ปกติดี', 99).ok);
+  check('ไม่รับเมื่อผล OCR ยังมี □', !validateOcrResult('ตรวจ□นับ', 'ตรวจ□นับสินค้า', 99).ok);
+  check('ตรวจว่าตัวอักษรเดิมยังอยู่ครบ',
+    preservesOriginal('ตรวจนับ□ินค้าทุก□ัปดาห์', 'ตรวจนับสินค้าทุกสัปดาห์') &&
+    !preservesOriginal('ตรวจนับสินค้า', 'ตรวจนบสินค้า'));
+  check('รู้จักอักขระที่อ่านไม่ออก', TOFU_RE.test('ก□ข') && !TOFU_RE.test('กขค'));
+}
+
+section('การส่งต่อจาก Tier 3 ไป Tier 4');
+{
+  const text = 'ย่อหน้าแรกปกติดี\n\nยอดคงเหลือของสินค้าุ่มนี้ยังไม่ครบ\n\nย่อหน้าท้าย';
+  const handed = issuesForTexts(text, [{ from: 'ยอดคงเหลือของสินค้าุ่มนี้ยังไม่ครบ', reason: 'ocr-uncertain' }]);
+  check('สร้างจุดให้ AI จากช่วงที่ OCR ไม่ผ่านได้', handed.length === 1);
+  check('ระบุตำแหน่งในข้อความถูกต้อง',
+    handed[0] && text.slice(handed[0].index, handed[0].index + handed[0].length) === handed[0].text);
+  check('แนบย่อหน้าเป็นบริบทมาด้วย', handed[0] && handed[0].context.includes('ยอดคงเหลือ'));
+  check('ไม่ซ้ำกับจุดที่ตัวสแกนเจออยู่แล้ว',
+    issuesForTexts(text, [{ from: 'ยอดคงเหลือของสินค้าุ่มนี้ยังไม่ครบ' }],
+      { existing: [{ index: text.indexOf('ยอดคง'), length: 10 }] }).length === 0);
+}
+
+section('sample-th-dropped.pdf (ตัวอักษรตกหล่น + □) ผ่านทั้งกระบวนการ');
+{
+  const { markdown, stats } = await convertFile(fixture('sample-th-dropped.pdf'));
+  check('Tier 2 พบจุดที่ต้องตรวจซ้ำ', stats.tiers.ocrCandidates >= 2, JSON.stringify(stats.tiers));
+  check('ยังไม่มี OCR ในฝั่ง Node จึงไม่มีการแก้ (ต้องรันในเบราว์เซอร์)', stats.tiers.ocrApplied === 0);
+  check('ข้อความที่เสียหายยังอยู่ให้ตรวจสอบได้', markdown.includes('The p nter') || markdown.includes('□'));
+  const clean = await convertFile(fixture('sample-th.pdf'));
+  check('ไฟล์ปกติไม่ถูกตั้งข้อสงสัย', clean.stats.tiers.ocrCandidates === 0, JSON.stringify(clean.stats.tiers));
 }
 
 /* ---------------- กันหน้าที่ค้าง + ประสิทธิภาพ ---------------- */

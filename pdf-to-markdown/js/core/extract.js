@@ -108,7 +108,7 @@ function buildLine(all, repair) {
     sizeWeight.set(it.size, (sizeWeight.get(it.size) || 0) + len);
 
     if (!seg) {
-      seg = { text: it.text, x0: it.x0, x1: it.x1, size: it.size, bold: it.bold };
+      seg = { text: it.text, x0: it.x0, x1: it.x1, size: it.size, bold: it.bold, fontName: it.fontName, gaps: [] };
       continue;
     }
     const gap = it.x0 - seg.x1;
@@ -116,12 +116,16 @@ function buildLine(all, repair) {
     if (gap > Math.max(1.2 * ref, 6)) {
       // ช่องว่างกว้างมาก → น่าจะเป็นคนละคอลัมน์
       segments.push(seg);
-      seg = { text: it.text, x0: it.x0, x1: it.x1, size: it.size, bold: it.bold };
+      seg = { text: it.text, x0: it.x0, x1: it.x1, size: it.size, bold: it.bold, fontName: it.fontName, gaps: [] };
     } else {
       const needSpace =
         gap > 0.22 * ref &&
         !/\s$/.test(seg.text) &&
         !/^\s/.test(it.text);
+      // จำช่องว่างที่ "กว้างกว่าปกติ" ไว้ เผื่อเป็นร่องรอยของตัวอักษรที่วาดอยู่แต่สกัดไม่ได้
+      if (gap > 0.05 * ref) {
+        seg.gaps.push({ at: seg.text.length + (needSpace ? 1 : 0), width: gap, x0: seg.x1, x1: it.x0 });
+      }
       seg.text += (needSpace ? ' ' : '') + it.text;
       seg.x1 = Math.max(seg.x1, it.x1);
       seg.size = Math.max(seg.size, it.size);
